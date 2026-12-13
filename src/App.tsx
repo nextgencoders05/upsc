@@ -1,3 +1,5 @@
+import { House, LibraryBig, ListChecks, ChartNoAxesCombined, CalendarDays, Sunrise } from 'lucide-react';
+const mobile = new URLSearchParams(location.search).has('mobile') || matchMedia('(max-width: 767px), (display-mode: standalone)').matches;
 import PaperScanner from './PaperScanner';
 import { ScanLine } from 'lucide-react';
 import React, { useState, useEffect, useMemo } from 'react';
@@ -81,7 +83,7 @@ interface ToastMessage {
 export default function App() {
   // Theme & Navigation State
   const [darkMode, setDarkMode] = useState<boolean>(false);
-  const [viewMode, setViewMode] = useState<'landing' | 'auth' | 'app'>('landing');
+  const [viewMode, setViewMode] = useState<'landing' | 'auth' | 'app'>(mobile ? 'app' : 'landing');
   const [activeTab, setActiveTab] = useState<'dashboard' | 'scanner' | 'materials' | 'tests' | 'analytics' | 'study-plan' | 'admin' | 'roadmap'>('dashboard');
   const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
   const [footerModal, setFooterModal] = useState<'about' | 'privacy' | 'terms' | 'contact' | null>(null);
@@ -990,8 +992,19 @@ export default function App() {
     { week: 'Current Week', gs1Net: 96, csatNet: 86, targetCutoff: 90 },
   ];
 
+  const phone = mobile && viewMode === 'app' && sessionMode !== 'pending_student';
+  const daily = tests.find(t => t.test_type === 'daily' && t.is_published);
+  const go = (tab: typeof activeTab) => {
+    setMobileMenuOpen(false);
+    setActiveTab(tab);
+    window.scrollTo(0, 0);
+  };
+  useEffect(() => {
+    if (mobile) window.scrollTo(0, 0);
+  }, [activeTab,viewMode,mobileMenuOpen,!!activeExam]);
+
   return (
-    <div className={darkMode ? 'dark bg-slate-950 text-slate-100 min-h-screen' : 'bg-slate-50 text-slate-900 min-h-screen'}>
+    <div data-phone={phone || undefined} className={darkMode ? 'dark bg-slate-950 text-slate-100 min-h-screen' : 'bg-slate-50 text-slate-900 min-h-screen'}>
       {/* Floating Toast Notification Stack */}
       <div className="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none px-4 sm:px-0">
         {toasts.map((t) => (
@@ -1021,6 +1034,10 @@ export default function App() {
         ))}
       </div>
 
+      {phone && !activeExam && <nav className="dock" aria-label="Study navigation">
+        {([['dashboard','Today',House],['materials','Study',LibraryBig],['scanner','Scan',ScanLine],['tests','Tests',ListChecks],['analytics','Results',ChartNoAxesCombined]] as const)
+          .map(([id,label,Icon])=><button key={id} aria-current={activeTab===id?'page':undefined} onClick={()=>go(id)}><Icon size={21}/>{label}</button>)}
+      </nav>}
       {/* Top Global Header Bar */}
       <header className={`sticky top-0 z-40 border-b backdrop-blur-md ${darkMode ? 'bg-slate-900/90 border-slate-800' : 'bg-white/90 border-slate-200'}`}>
         <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
@@ -1037,7 +1054,7 @@ export default function App() {
             )}
             <button
               type="button"
-              onClick={() => setViewMode('landing')}
+              onClick={() => phone ? go('dashboard') : setViewMode('landing')}
               className="flex items-center gap-2.5 text-left group"
             >
               <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-indigo-600 to-blue-700 flex items-center justify-center text-white font-bold shadow-sm">
@@ -1145,7 +1162,7 @@ export default function App() {
             ) : (
               <button
                 type="button"
-                onClick={() => setViewMode('landing')}
+                aria-label="Landing page" onClick={() => setViewMode('landing')}
                 className="px-3 py-1.5 rounded-lg text-xs font-semibold border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-1.5"
               >
                 <LogOut className="w-3.5 h-3.5" />
@@ -1841,7 +1858,43 @@ export default function App() {
                 TAB 1: STUDENT DASHBOARD
             =============================================================== */}
             {activeTab === 'scanner' && <PaperScanner questions={questions} />}
-            {activeTab === 'dashboard' && (
+            {phone && activeTab === 'dashboard' && (
+              <div className="today">
+                <div className="dayline"><Sunrise size={18}/>{new Date().toLocaleDateString('en-IN',{weekday:'long',day:'numeric',month:'long',timeZone:'Asia/Kolkata'})}</div>
+                <div className="daytitle"><h1>Today</h1><span><Flame size={17} fill="#ff9738" color="#ec6a21"/>{streakData.current_streak} day streak</span></div>
+                <section className="summit">
+                  <svg viewBox="0 0 360 195" preserveAspectRatio="none" aria-hidden="true">
+                    <circle cx="277" cy="65" r="43" fill="#fff6d4"/>
+                    <path fill="#889be9" d="M0 137L87 63 152 121 243 61 302 111 360 75V195H0Z"/>
+                    <path fill="#d9e7ff" d="M202 88L243 61 276 89 246 76 240 85 232 78Z"/>
+                    <path fill="#475bc6" d="M0 110L70 91 147 134 194 111 230 130 303 81 360 120V195H0Z"/>
+                    <path fill="#263d98" d="M0 110L110 124 216 158 360 108V195H0Z"/>
+                    <path fill="#172c78" d="M0 129L176 173 360 137V195H0Z"/>
+                  </svg>
+                  <small>UPSC PRELIMS</small>
+                  <h2>Syllabus progress</h2>
+                  <strong>{syllabusCompletionPercent}%</strong>
+                  <progress value={syllabusCompletionPercent} max="100"/>
+                  <button onClick={()=>go('materials')}>{completedChapterIds.length} of {chapters.length} chapters complete <ChevronRight size={17}/></button>
+                </section>
+                <h3>Study tools</h3>
+                <div className="tools">
+                  {([
+                    ['scanner','Scan paper','Camera or photo',ScanLine,'#385dea'],
+                    ['study-plan','Study plan','Daily schedule',CalendarDays,'#008777'],
+                    ['materials','Library',subjects.length+' subjects',LibraryBig,'#8049d6'],
+                    ['analytics','Results','Track scores',ChartNoAxesCombined,'#c05429']
+                  ] as const).map(([id,label,caption,Icon,color])=>
+                    <button key={id} onClick={()=>go(id)}><Icon size={24} color={color}/><b>{label}</b><small>{caption}</small></button>)}
+                </div>
+                {daily && <button className="quizrow" onClick={()=>activeExam ? go('tests') : handleStartTest(daily)}>
+                  <ListChecks size={27}/><span><b>{activeExam ? 'Resume test' : 'Daily quiz'}</b>
+                  <small>{activeExam ? activeExam.test.title : daily.question_ids.length+' questions · '+daily.duration_minutes+' min'}</small></span><ChevronRight size={20}/>
+                </button>}
+                <p className="text-xs text-center opacity-70">Demo account · Progress resets on reload</p>
+              </div>
+            )}
+            {!phone && activeTab === 'dashboard' && (
               <div className="space-y-6">
                 {/* Welcome Banner & Continue Learning Button */}
                 <div className="bg-white dark:bg-slate-900 rounded-2xl p-6 border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
@@ -2038,7 +2091,7 @@ export default function App() {
                         placeholder="Search chapters or subtopics..."
                         value={materialSearch}
                         onChange={(e) => setMaterialSearch(e.target.value)}
-                        className="px-3 py-1.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-transparent text-xs"
+                        className="min-w-0 flex-1 px-3 py-1.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-transparent text-xs"
                       />
                       <button
                         type="button"

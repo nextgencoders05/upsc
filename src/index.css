@@ -7,3 +7,60 @@
     font-family: 'Inter', system-ui, -apple-system, sans-serif;
   }
 }
+
+/* Standalone study workspace */
+[data-phone] {
+  --glass: rgba(255,255,255,.62);
+  --edge: rgba(255,255,255,.87);
+  --accent:#264dcc;
+  background:radial-gradient(ellipse at 92% 42%,#9ae1ef88,transparent 52%),radial-gradient(ellipse at 5% 68%,#c9bbff99,transparent 52%),linear-gradient(150deg,#e6edff,#f6faff 55%,#dfeaff) fixed;
+  font-family:-apple-system,BlinkMacSystemFont,system-ui,sans-serif;
+  padding-bottom:calc(104px + env(safe-area-inset-bottom));
+  color:#152448;
+}
+[data-phone].dark {--glass:#182647c9;--edge:#ffffff29;--accent:#a8c9ff;color:#eff5ff;background:linear-gradient(145deg,#102045,#181734,#103249) fixed}
+[data-phone] > header,.dock,.tools button,.quizrow,.daytitle span,[data-phone] .min-w-0.space-y-6 > .space-y-6 > .bg-white,[data-phone] section.bg-white {
+  background:var(--glass);border:1px solid var(--edge);box-shadow:0 8px 24px #28366d0c,inset 0 1px #ffffff38;
+  -webkit-backdrop-filter:blur(22px) saturate(155%);backdrop-filter:blur(22px) saturate(155%);
+}
+[data-phone] > header {padding-top:env(safe-area-inset-top);border-width:0 0 1px}
+[data-phone] > header > div {height:58px;gap:4px}
+[data-phone] > header button {min-height:42px;min-width:40px;justify-content:center;border:0;padding:0}
+[data-phone] > header .gap-3,[data-phone] > header .gap-2 {gap:5px}
+[data-phone] > header .w-10 {width:32px;height:32px}
+[data-phone] > header .text-base {font-size:15px}
+[data-phone] > header + div.max-w-7xl {padding-top:17px}
+[data-phone] button:active {transform:scale(.97)}
+[data-phone] input,[data-phone] textarea,[data-phone] select {font-size:16px;max-width:100%}
+[data-phone] .bottom-4 {bottom:calc(94px + env(safe-area-inset-bottom));right:0}
+.today {max-width:550px;margin:auto}
+.dayline,.daytitle,.daytitle span,.summit button,.quizrow,.dock {display:flex;align-items:center;gap:7px}
+.dayline {font-size:13px;color:var(--accent);font-weight:600}
+.daytitle {justify-content:space-between;margin:1px 0 13px}
+.daytitle h1 {font-size:34px;font-weight:760;letter-spacing:-1.5px}
+.daytitle span {font-size:12px;font-weight:650;border-radius:22px;padding:7px 12px}
+.summit {position:relative;isolation:isolate;overflow:hidden;border-radius:26px;color:white;padding:20px 21px 2px;background:linear-gradient(120deg,#3349a0,#68b2ec 70%,#ffcebe);box-shadow:0 10px 22px #1f3fa52b}
+.summit svg[aria-hidden] {position:absolute;inset:0;width:100%;height:100%;z-index:-2}
+.summit:after {content:'';position:absolute;inset:0;z-index:-1;background:linear-gradient(95deg,#132665be,transparent 80%)}
+.summit small {font-size:10px;font-weight:700;letter-spacing:2px}
+.summit h2 {font-size:18px;font-weight:600;letter-spacing:-.4px}
+.summit strong {font-size:38px;line-height:1.25;letter-spacing:-1px}
+.summit progress {display:block;width:100%;appearance:none;height:6px;border:none;border-radius:6px;overflow:hidden;background:#ffffff47;margin:9px 0 0}
+.summit progress::-webkit-progress-bar {background:transparent}
+.summit progress::-webkit-progress-value {background:#86f2ee;border-radius:6px}
+.summit button {width:100%;justify-content:space-between;font-size:13px;min-height:44px}
+.today h3 {font-size:20px;letter-spacing:-.5px;font-weight:700;margin:20px 0 10px}
+.tools {display:grid;grid-template-columns:1fr 1fr;gap:11px}
+.tools button,.quizrow {border-radius:21px;text-align:left;padding:15px 17px}
+.tools svg {margin-bottom:8px}
+.dark .tools svg {filter:brightness(1.8)}
+.today b {display:block;font-size:16px;letter-spacing:-.3px}
+.tools small,.quizrow small {display:block;font-size:12px;opacity:.78}
+.quizrow {width:100%;margin:13px 0;gap:14px}
+.quizrow span {flex:1}
+.quizrow svg {color:var(--accent)}
+.dock {position:fixed;z-index:45;bottom:calc(10px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);width:min(94%,480px);gap:1px;padding:6px;border-radius:33px;box-shadow:0 10px 32px #18275126}
+.dock button {flex:1;display:grid;justify-items:center;gap:3px;padding:7px 0;font-size:11px;font-weight:600;border-radius:28px}
+.dock button[aria-current] {background:#315ce2;color:white;box-shadow:0 4px 12px #224bcb36}
+@media (max-width:360px){[data-phone] > header .w-10 {display:none}.tools button{padding:12px}}
+[data-phone] .min-w-0.space-y-6 {overflow-wrap:anywhere;overflow-x:clip}
