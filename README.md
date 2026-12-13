@@ -1,86 +1,31 @@
-# Sankalp UPSC — Free UPSC Civil Services Prelims Preparation Platform
+# Sankalp UPSC
 
-A modern, responsive, secure, and 100% free-tier UPSC Civil Services Preliminary Examination (GS Paper I & CSAT Paper II) preparation web platform built with **React 18, Vite, TypeScript, Tailwind CSS, Recharts, and Supabase PostgreSQL/Auth/Storage**.
+A mobile study app for UPSC Prelims practice. Start with a blank profile. Completed chapters, bookmarks, attempts, plans, study targets, theme and achievements belong to that profile. Scores are for personal practice. The bundled study material and answer bank are public, the browser computes scores, and the included mocks are short practice sets. Chapter and task time estimates contribute to the daily target. A running exam has a local draft and a wall-clock deadline.
 
----
+## Choose a deployment
 
-## Key Features Implemented
+With no project configured, the app offers personal study on one browser. No password, account approval, cloud sync or administrator access is available in this mode. Clearing browser storage removes that profile. A configured deployment opens Supabase Auth and never falls back to device access on connection errors. On first approval, users with existing device progress can opt into importing it.
 
-1. **Public Educational Landing Page**:
-   - Hero section, UPSC Prelims Paper I & Paper II structure breakdown, Study Materials overview, Practice Tests overview, Performance Analytics preview, Personalized Study Plan + Streaks preview, and Footer (About, Privacy Policy, Terms, Contact).
-2. **Student Authentication & Admin Access Approval Gate**:
-   - Email/Password Signup, Login, Password Reset, and Session persistence via Supabase Auth.
-   - Strict **Admin Approval Gate**: Newly registered students enter a `pending` state in `student_approvals` and cannot access private study materials or tests until approved by a verified administrator (enforced both in UI and PostgreSQL Row Level Security).
-3. **Student Dashboard**:
-   - Real-time syllabus completion %, daily target progress bar, subjects completed, total tests attempted, recent test scores, average accuracy, IST daily learning streak, earned XP & badges, rule-based recommended study topics, and "Continue Learning" quick action.
-4. **Study Materials Module (All 9 UPSC Prelims Categories)**:
-   - Indian History (Ancient, Medieval, Modern), Indian & World Geography, Indian Polity & Constitution, Indian Economy, Environment & Ecology, General Science & Technology, Current Affairs, Indian Art & Culture, and CSAT (Paper II).
-   - Official UPSC syllabus text, English study notes, key revision bullets, official external links ([UPSC](https://upsc.gov.in/), [NCERT](https://ncert.nic.in/), [PIB](https://www.pib.gov.in/)), downloadable chapter summary sheet, chapter completion tracking, bookmarking, and direct topic test launcher.
-5. **Practice Tests & Full-Length Mock Exam Engine**:
-   - **Topic-wise Tests** (configurable question count), **Daily Quiz** (IST streak qualifier), **Weekly Timed Test**, and **Full-Length Mock Exams** for **GS Paper I** (+2.00 / -0.6667 marks) and **CSAT Paper II** (+2.50 / -0.8333 marks, 33% = 66.67/200 qualifying criterion).
-   - Exam-style interface with countdown timer, auto-submit on timeout, Question Navigation Palette (Answered, Not Answered, Marked for Review, Not Visited), Save & Next, Mark for Review, and Clear Response.
-   - Mock exam marks are stored strictly separately from gamification XP.
-6. **Test Results & Recharts Performance Analysis**:
-   - Post-test scorecard with Raw Marks, 1/3rd Negative Penalty Deduction, Net UPSC Score, Accuracy %, Time per question, Subject-wise breakdown, Strong/Weak subject identification, and Question-by-Question review with explanations.
-   - Recharts visualizations: Daily Performance, Weekly Progress, Test Score Improvement, Accuracy Trends, and Subject-wise Strengths/Weaknesses.
-7. **Personalized Study Plan (with Integrated Daily Streaks & XP Rewards)**:
-   - Rule-based recommendation engine analyzing test accuracy (<60% weak subjects), uncompleted chapters, and bookmarked revisions; adjustable daily study target.
-   - **Streaks & Rewards integrated directly inside the Study Plan module** (no separate main nav section): IST (`Asia/Kolkata`) consecutive-day streak counter, 14-day streak calendar, qualifying daily activity tracker, configurable XP rewards, and Achievement Badges (`Beginner Badge`, `Consistency Badge`, `Weekly Warrior Badge`, `Dedicated Aspirant Badge`, `NCERT Foundation Scholar`, `Prelims Test Challenger`) with duplicate prevention.
-8. **Admin Dashboard**:
-   - Approve or reject pending student accounts, manage subjects & CRUD chapters/notes, add individual MCQs or bulk CSV upload, create quizzes/mock exams, configure XP reward values, and inspect the 18-table PostgreSQL RLS architecture.
+## Dedicated Supabase project
 
----
+1. On a fresh project, enable email and password sign-in with email confirmation required. Set the Auth site URL to the deployed app URL including the trailing slash, and allow that exact redirect URL for confirmation and password recovery.
+2. Apply only `supabase/migrations/002_sankalp_accounts.sql` in the SQL editor. The old 001 script, seed and architecture guide describe the prototype. They are unnecessary for this schema.
+3. In the private SQL editor, replace the placeholder below with the owner's verified address. Never put the actual address in a public source file.
 
-## Quick Start (Local Development)
-
-```bash
-# 1. Install dependencies
-npm install
-
-# 2. Copy environment variables template (optional for Demo/Local mode; required for live Supabase)
-cp .env.example .env
-
-# 3. Start Vite development server
-npm run dev
-
-# 4. Build production bundle
-npm run build
+```sql
+insert into sankalp.owners(email)
+values (lower('replace-with-owner@example.invalid')) on conflict do nothing;
 ```
 
----
+4. Supply `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` in a local build environment or configure the project URL and public publishable key in `src/lib/connection.ts`. Never use an elevated key. Rebuild and publish.
+5. Confirm the owner email and sign in. Open the menu and choose Admin Dashboard. Other verified users appear in Student Approvals after signing in. The dashboard supports publishing chapters, questions, practice tests and reward settings. Reload to fetch new material.
+6. Test student sign-up, verification, approval, denial, password recovery, progress sync and logout on the actual deployment. The API checks the current verified account and approval status on each request. Overlapping writes with stale revisions fail and require reloading.
 
-## Deploying to GitHub Pages
+## Development and deployment
 
-Pages serves the root of the main branch directly. Edit `index.source.html` for template changes. Vite uses this template for development and builds.
+Use `npm ci` then `npm run dev`. To test the SQL in a separate embedded PostgreSQL instance run `npm install --no-save --package-lock=false @electric-sql/pglite@0.6.3` and `node tests/permissions.mjs` in a development checkout. The test provides a local Auth fixture and never connects to Supabase.
 
-1. Run `npm ci` and `npm run build:pages` after source changes.
-2. Commit the generated `index.html`, `assets/` and `ocr/` with the source changes. Keep `.nojekyll`.
-3. Push to main. In Settings → Pages, use **Deploy from a branch**, **main**, **/ (root)**.
-
----
-
-## Deploying to Cloudflare Pages (Free Tier)
-
-1. Log in to the Cloudflare Dashboard and open **Workers & Pages → Create Application → Pages → Connect to Git**.
-2. Select your GitHub repository.
-3. Configure the build settings:
-   - **Framework preset**: `Vite`
-   - **Build command**: `npm run build`
-   - **Build output directory**: `dist`
-4. Add Environment Variables (`VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`) and click **Save and Deploy**.
-   - `public/_redirects` is already included to handle SPA routing cleanly.
-
----
-
-## Setting Up Supabase (Free Tier Database, Auth & Storage)
-
-1. Create a new free project at [Supabase](https://supabase.com/).
-2. Open the **SQL Editor** in your Supabase Dashboard:
-   - Paste and run `supabase/migrations/001_initial_schema_and_rls.sql` (creates all 18 tables, indexes, IST timezone triggers, and Row Level Security policies).
-   - Paste and run `supabase/seed.sql` (populates all 9 UPSC Prelims subject categories, initial achievements, and default XP/scoring settings).
-3. In **Authentication → Providers**, ensure **Email** provider is enabled.
-4. In **Storage**, create a bucket named `study-pdfs` (set to private/authenticated with RLS allowing read for `public.is_approved_student()` and insert/update for `public.is_admin()`).
-5. Copy your **Project URL** and **`anon` public key** from **Project Settings → API** into `.env` (never expose your `service_role` secret key in frontend code).
+Pages serves the root of main. Edit `index.source.html` for template changes. Run `npm run build:pages` and commit the generated index and assets alongside source changes. Keep the OCR files, manifest, touch icons and .nojekyll in the root. Verify the deployed asset URLs after publication.
 
 ## Scan question paper
 

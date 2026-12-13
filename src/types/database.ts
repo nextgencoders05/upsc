@@ -113,7 +113,7 @@ export interface StudentAnswerRecord {
   is_marked_for_review: boolean;
   is_correct: boolean;
   marks_awarded: number;
-  time_spent_seconds: number;
+  time_spent_seconds?: number;
 }
 
 export interface TestAttempt {

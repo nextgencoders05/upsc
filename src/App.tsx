@@ -1,3 +1,5 @@
+import {Account,Catalog,portal,ist,offset,streak} from './lib/supabase';
+import {useProgress} from './lib/progress';
 import { House, LibraryBig, ListChecks, ChartNoAxesCombined, CalendarDays, Sunrise } from 'lucide-react';
 const mobile = new URLSearchParams(location.search).has('mobile') || matchMedia('(max-width: 767px), (display-mode: standalone)').matches;
 import PaperScanner from './PaperScanner';
@@ -69,7 +71,7 @@ import {
   INITIAL_QUESTIONS,
   INITIAL_TESTS,
   INITIAL_ACHIEVEMENTS,
-  INITIAL_APPROVALS,
+
   DEFAULT_REWARD_SETTINGS,
 } from './data/upscData';
 
@@ -80,41 +82,45 @@ interface ToastMessage {
   text: string;
 }
 
-export default function App() {
-  // Theme & Navigation State
-  const [darkMode, setDarkMode] = useState<boolean>(false);
-  const [viewMode, setViewMode] = useState<'landing' | 'auth' | 'app'>(mobile ? 'app' : 'landing');
-  const [activeTab, setActiveTab] = useState<'dashboard' | 'scanner' | 'materials' | 'tests' | 'analytics' | 'study-plan' | 'admin' | 'roadmap'>('dashboard');
+
+export default function App({account,logout}:{account:Account,logout:()=>Promise<void>}) {
+  const authName=account.name;
+  const isAdmin=account.status==='admin';
+  const progress=account.progress;
+  const source=account.catalog.contents;
+  const [darkMode,setDarkMode]=useState(progress.darkMode??false);
+  const [activeTab, setActiveTab] = useState<'dashboard' | 'scanner' | 'materials' | 'tests' | 'analytics' | 'study-plan' | 'admin'>('dashboard');
   const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
-  const [footerModal, setFooterModal] = useState<'about' | 'privacy' | 'terms' | 'contact' | null>(null);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
-  // Authentication & Student Access Approval State
-  const [authMode, setAuthMode] = useState<'login' | 'signup' | 'reset'>('login');
-  const [authEmail, setAuthEmail] = useState<string>('arjun.upsc2027@example.com');
-  const [authPassword, setAuthPassword] = useState<string>('••••••••••••');
-  const [authName, setAuthName] = useState<string>('Arjun Karthikeyan');
-  const [authTargetYear, setAuthTargetYear] = useState<number>(2027);
-  const [sessionMode, setSessionMode] = useState<'approved_student' | 'pending_student' | 'admin'>('approved_student');
-
-  // Core Database State (Synchronized with LocalStorage & Ready for Supabase)
-  const [subjects, setSubjects] = useState<Subject[]>(INITIAL_SUBJECTS);
-  const [chapters, setChapters] = useState<Chapter[]>(INITIAL_CHAPTERS);
-  const [questions, setQuestions] = useState<Question[]>(INITIAL_QUESTIONS);
-  const [tests, setTests] = useState<TestItem[]>(INITIAL_TESTS);
-  const [approvals, setApprovals] = useState<StudentApproval[]>(INITIAL_APPROVALS);
-  const [rewardSettings, setRewardSettings] = useState<AdminRewardSettings>(DEFAULT_REWARD_SETTINGS);
-  const [achievements, setAchievements] = useState<Achievement[]>(INITIAL_ACHIEVEMENTS);
-
-  // Student Progress & Activity State
-  const [completedChapterIds, setCompletedChapterIds] = useState<string[]>(['chap-hist-1', 'chap-pol-1', 'chap-env-1']);
-  const [bookmarkedChapterIds, setBookmarkedChapterIds] = useState<string[]>(['chap-pol-1', 'chap-econ-1']);
-  const [revisionCounts, setRevisionCounts] = useState<Record<string, number>>({
-    'chap-hist-1': 2,
-    'chap-pol-1': 3,
-    'chap-env-1': 1,
-  });
-
+  const subjects=INITIAL_SUBJECTS;
+  const [chapters,setChapters]=useState(source.chapters??INITIAL_CHAPTERS);
+  const [questions,setQuestions]=useState(source.questions??INITIAL_QUESTIONS);
+  const [tests,setTests]=useState(source.tests??INITIAL_TESTS);
+  const [approvals,setApprovals]=useState<StudentApproval[]>([]);
+  const [rewardSettings,setRewardSettings]=useState(source.rewardSettings??DEFAULT_REWARD_SETTINGS);
+  const [achievements,setAchievements]=useState(progress.achievements??INITIAL_ACHIEVEMENTS);
+  const [completedChapterIds,setCompletedChapterIds]=useState(progress.completedChapterIds??[]);
+  const [bookmarkedChapterIds,setBookmarkedChapterIds]=useState(progress.bookmarkedChapterIds??[]);
+  const [revisionCounts,setRevisionCounts]=useState(progress.revisionCounts??{});
+  const [testAttempts,setTestAttempts]=useState(progress.testAttempts??[]);
+  const [selectedAttemptId,setSelectedAttemptId]=useState('');
+  const [dailyTargetMinutes,setDailyTargetMinutes]=useState(progress.dailyTargetMinutes??180);
+  const [studyPlanTasks,setStudyPlanTasks]=useState(progress.studyPlanTasks??[]);
+  const [dailyActivities,setDailyActivities]=useState(progress.dailyActivities??[]);
+  const [todayIST,setToday]=useState(()=>ist());
+  useEffect(()=>{
+    const timer=setInterval(()=>setToday(ist()),30000);
+    return ()=>clearInterval(timer);
+  },[]);
+  const streakData=useMemo(()=>{
+    const result=streak(dailyActivities,todayIST);
+    result.total_xp+=achievements.reduce((v,a)=>v+(a.unlocked?a.xp_bonus:0),0);
+    return result;
+  },[dailyActivities,todayIST,achievements]);
+  const sync=useProgress(account,{completedChapterIds,bookmarkedChapterIds,revisionCounts,dailyActivities,
+    achievements,testAttempts,studyPlanTasks,dailyTargetMinutes,darkMode});
+  const draftKey='sankalp.exam.'+account.id;
   // Study Materials Filters & Selection
   const [selectedSubjectId, setSelectedSubjectId] = useState<string>('subj-pol');
   const [selectedChapterId, setSelectedChapterId] = useState<string>('chap-pol-1');
@@ -133,189 +139,31 @@ export default function App() {
     visitedQuestions: Record<string, boolean>;
     remainingSeconds: number;
     startedAt: string;
-  } | null>(null);
 
-  // Test Attempts History & Latest Result View
-  const [testAttempts, setTestAttempts] = useState<TestAttempt[]>([
-    {
-      id: 'att-seed-1',
-      test_id: 'test-daily-quiz',
-      test_title: 'Daily Prelims Mini-Quiz (IST Streak Qualifier)',
-      test_type: 'daily',
-      paper: 'GS-I',
-      student_id: 'stu-arjun',
-      status: 'submitted',
-      started_at: '2026-11-15T09:00:00Z',
-      submitted_at: '2026-11-15T09:07:30Z',
-      time_taken_seconds: 450,
-      total_questions: 5,
-      attempted_count: 5,
-      correct_count: 3,
-      incorrect_count: 2,
-      unanswered_count: 0,
-      raw_marks: 6.0,
-      negative_marks_deducted: 1.33,
-      net_score: 4.67,
-      max_marks: 10.0,
-      accuracy_percentage: 60.0,
-      answers: [],
-    },
-    {
-      id: 'att-seed-2',
-      test_id: 'test-weekly-gs',
-      test_title: 'Weekly Mixed-Subject Prelims Assessment',
-      test_type: 'weekly',
-      paper: 'GS-I',
-      student_id: 'stu-arjun',
-      status: 'submitted',
-      started_at: '2026-11-16T10:00:00Z',
-      submitted_at: '2026-11-16T10:12:00Z',
-      time_taken_seconds: 720,
-      total_questions: 8,
-      attempted_count: 7,
-      correct_count: 5,
-      incorrect_count: 2,
-      unanswered_count: 1,
-      raw_marks: 10.0,
-      negative_marks_deducted: 1.33,
-      net_score: 8.67,
-      max_marks: 16.0,
-      accuracy_percentage: 71.4,
-      answers: [],
-    },
-    {
-      id: 'att-seed-3',
-      test_id: 'test-mock-csat',
-      test_title: 'Full-Length Mock Exam — CSAT Paper II (+2.5 / -0.83 • 33% Qualifying)',
-      test_type: 'mock_csat',
-      paper: 'CSAT',
-      student_id: 'stu-arjun',
-      status: 'submitted',
-      started_at: '2026-11-17T14:30:00Z',
-      submitted_at: '2026-11-17T14:40:00Z',
-      time_taken_seconds: 600,
-      total_questions: 4,
-      attempted_count: 4,
-      correct_count: 3,
-      incorrect_count: 1,
-      unanswered_count: 0,
-      raw_marks: 7.5,
-      negative_marks_deducted: 0.83,
-      net_score: 6.67,
-      max_marks: 10.0,
-      accuracy_percentage: 75.0,
-      qualified_status: true,
-      answers: [],
-    },
-  ]);
-  const [selectedAttemptId, setSelectedAttemptId] = useState<string>('att-seed-3');
-
-  // Personalized Study Plan + Integrated Streaks & XP State
-  const [dailyTargetMinutes, setDailyTargetMinutes] = useState<number>(180);
-  const [studyPlanTasks, setStudyPlanTasks] = useState<StudyPlanTask[]>([
-    {
-      id: 'task-1',
-      student_id: 'stu-arjun',
-      title: 'Revise Money Bills & Parliamentary Committees (Article 110)',
-      task_type: 'study_chapter',
-      subject_id: 'subj-pol',
-      chapter_id: 'chap-pol-2',
-      priority: 'high',
-      target_date: '2026-11-18',
-      estimated_minutes: 50,
-      is_completed: false,
-      recommendation_reason: 'Uncompleted high-weightage Polity chapter (Parliamentary governance accounts for ~15-18 GS-I questions).',
-    },
-    {
-      id: 'task-2',
-      student_id: 'stu-arjun',
-      title: 'Study RBI Monetary Policy, SDF, CRR & Money Multiplier',
-      task_type: 'weak_topic_drill',
-      subject_id: 'subj-econ',
-      chapter_id: 'chap-econ-1',
-      priority: 'high',
-      target_date: '2026-11-18',
-      estimated_minutes: 55,
-      is_completed: false,
-      recommendation_reason: 'Bookmarked Economy topic requiring conceptual drill before Mock GS-I.',
-    },
-    {
-      id: 'task-3',
-      student_id: 'stu-arjun',
-      title: 'Attempt Daily Prelims Mini-Quiz (5 MCQs • IST Streak Qualifier)',
-      task_type: 'practice_test',
-      subject_id: 'subj-pol',
-      test_id: 'test-daily-quiz',
-      priority: 'medium',
-      target_date: '2026-11-18',
-      estimated_minutes: 15,
-      is_completed: true,
-      recommendation_reason: 'Maintains daily UPSC accuracy momentum and locks in your IST streak.',
-    },
-    {
-      id: 'task-4',
-      student_id: 'stu-arjun',
-      title: 'Practice CSAT Reading Comprehension & Modular Arithmetic',
-      task_type: 'revision',
-      subject_id: 'subj-csat',
-      chapter_id: 'chap-csat-1',
-      priority: 'medium',
-      target_date: '2026-11-18',
-      estimated_minutes: 45,
-      is_completed: false,
-      recommendation_reason: 'Ensures safe buffer above the mandatory 33% (66.67/200) CSAT qualifying mark.',
-    },
-  ]);
-
-  const [streakData, setStreakData] = useState<StreakData>({
-    student_id: 'stu-arjun',
-    current_streak: 5,
-    longest_streak: 6,
-    last_activity_date_ist: '2026-11-18',
-    total_xp: 640,
-    active_dates_ist: [
-      '2026-11-08',
-      '2026-11-09',
-      '2026-11-10',
-      '2026-11-14',
-      '2026-11-15',
-      '2026-11-16',
-      '2026-11-17',
-      '2026-11-18',
-    ],
+  } | null>(()=>{
+    try {
+      const saved=JSON.parse(localStorage.getItem(draftKey)||'null');
+      if(!saved?.questions?.length||!saved.test||testAttempts.some(a=>a.started_at===saved.startedAt)) return null;
+      saved.remainingSeconds=Math.max(0,Math.ceil((Date.parse(saved.startedAt)+saved.test.duration_minutes*60000-Date.now())/1000));
+      return saved;
+    }catch{return null;}
   });
-
-  const [dailyActivities, setDailyActivities] = useState<DailyActivity[]>([
-    {
-      id: 'act-1',
-      student_id: 'stu-arjun',
-      activity_date_ist: '2026-11-18',
-      activity_type: 'chapter_completed',
-      reference_id: 'chap-pol-1',
-      title: 'Completed Chapter: Fundamental Rights, DPSP & Basic Structure',
-      xp_earned: 50,
-      minutes_logged: 60,
-    },
-    {
-      id: 'act-2',
-      student_id: 'stu-arjun',
-      activity_date_ist: '2026-11-18',
-      activity_type: 'study_task_completed',
-      reference_id: 'task-3',
-      title: 'Completed Study Plan Task: Daily Prelims Mini-Quiz',
-      xp_earned: 60,
-      minutes_logged: 15,
-    },
-  ]);
-
-  // Admin Form State
+  const submitted=React.useRef('');
+  useEffect(()=>{if(activeExam)setActiveTab('tests');},[!!activeExam]);
+  useEffect(()=>{
+    try{
+      if(activeExam)localStorage.setItem(draftKey,JSON.stringify(activeExam));
+      else if(!sync.status)localStorage.removeItem(draftKey);
+    }catch{notify('Cannot save the test on this device.', 'warning');}
+  },[activeExam?.startedAt,activeExam?.currentIndex,activeExam?.selectedOptions,activeExam?.markedForReview,sync.status]);
   const [adminSubTab, setAdminSubTab] = useState<'approvals' | 'chapters' | 'questions' | 'tests' | 'rewards' | 'sql'>('approvals');
   const [newChapterTitle, setNewChapterTitle] = useState<string>('');
   const [newChapterSubj, setNewChapterSubj] = useState<string>('subj-pol');
-  const [newChapterSubtopics, setNewChapterSubtopics] = useState<string>('Constitutional Bodies, Election Commission, CAG');
-  const [newChapterNotes, setNewChapterNotes] = useState<string>('### Constitutional Bodies Overview\n- **Article 324**: Election Commission of India.\n- **Article 148**: Comptroller and Auditor General of India.');
-  const [newChapterPdf, setNewChapterPdf] = useState<string>('POL_Constitutional_Bodies.pdf');
 
+  const [newChapterSubtopics,setNewChapterSubtopics]=useState('');
+  const [newChapterNotes,setNewChapterNotes]=useState('');
+  const [newChapterPdf,setNewChapterPdf]=useState('');
+  const [csvUploadText,setCsvUploadText]=useState('');
   const [newQSubj, setNewQSubj] = useState<string>('subj-pol');
   const [newQPaper, setNewQPaper] = useState<PaperType>('GS-I');
   const [newQText, setNewQText] = useState<string>('');
@@ -325,10 +173,6 @@ export default function App() {
   const [newQOptD, setNewQOptD] = useState<string>('');
   const [newQCorrect, setNewQCorrect] = useState<'A' | 'B' | 'C' | 'D'>('A');
   const [newQExplanation, setNewQExplanation] = useState<string>('');
-  const [csvUploadText, setCsvUploadText] = useState<string>(
-    'subj-econ,GS-I,What does the Lorenz Curve graphically represent in an economy?,Inflation vs Unemployment,Income or Wealth Inequality distribution,Tax Revenue vs Tax Rate,GDP Growth vs Environmental Degradation,B,The Lorenz Curve shows the cumulative share of income earned by cumulative percentages of the population (Gini Coefficient).'
-  );
-
   const [newTestTitle, setNewTestTitle] = useState<string>('');
   const [newTestType, setNewTestType] = useState<TestType>('daily');
   const [newTestPaper, setNewTestPaper] = useState<PaperType>('GS-I');
@@ -342,10 +186,6 @@ export default function App() {
       setToasts((prev) => prev.filter((t) => t.id !== id));
     }, 4200);
   };
-
-  // Current IST Date Helper
-  const todayIST = '2026-11-18';
-
   // Award XP & Update Streak (Deduplicated by reference_id)
   const recordQualifyingActivity = (
     activityType: DailyActivity['activity_type'],
@@ -364,7 +204,7 @@ export default function App() {
 
     const newAct: DailyActivity = {
       id: 'act-' + Date.now(),
-      student_id: 'stu-arjun',
+      student_id: account.id,
       activity_date_ist: todayIST,
       activity_type: activityType,
       reference_id: referenceId,
@@ -374,21 +214,6 @@ export default function App() {
     };
 
     setDailyActivities((prev) => [newAct, ...prev]);
-
-    setStreakData((prev) => {
-      const hasToday = prev.active_dates_ist.includes(todayIST);
-      const nextDates = hasToday ? prev.active_dates_ist : [...prev.active_dates_ist, todayIST];
-      const nextStreak = hasToday ? prev.current_streak : prev.current_streak + 1;
-      const nextLongest = Math.max(prev.longest_streak, nextStreak);
-      return {
-        ...prev,
-        current_streak: nextStreak,
-        longest_streak: nextLongest,
-        last_activity_date_ist: todayIST,
-        total_xp: prev.total_xp + xpAmount,
-        active_dates_ist: nextDates,
-      };
-    });
 
     notify(`+${xpAmount} XP Earned! "${title}" logged in IST Streak Tracker.`, 'success');
   };
@@ -417,11 +242,9 @@ export default function App() {
     const timer = setInterval(() => {
       setActiveExam((prev) => {
         if (!prev) return null;
-        if (prev.remainingSeconds <= 1) {
-          clearInterval(timer);
-          return { ...prev, remainingSeconds: 0 };
-        }
-        return { ...prev, remainingSeconds: prev.remainingSeconds - 1 };
+
+        const remainingSeconds=Math.max(0,Math.ceil((Date.parse(prev.startedAt)+prev.test.duration_minutes*60000-Date.now())/1000));
+        return {...prev,remainingSeconds};
       });
     }, 1000);
     return () => clearInterval(timer);
@@ -502,15 +325,22 @@ export default function App() {
 
   // Start Practice or Mock Exam
   const handleStartTest = (test: TestItem, customQuestionLimit?: number) => {
-    let pool = questions.filter((q) => test.question_ids.includes(q.id));
-    if (pool.length === 0) {
-      pool = questions.filter((q) => (test.subject_id ? q.subject_id === test.subject_id : q.paper === test.paper));
+
+    if(activeExam){go('tests');return;}
+    let pool = questions.filter((q) => q.is_published && test.question_ids.includes(q.id));
+    if(test.id==='test-daily-quiz'||test.id==='test-weekly-gs'){
+      const all=questions.filter(q=>q.paper===test.paper && q.is_published);
+      const day=Math.floor(Date.parse(ist())/86400000);
+      const start=test.test_type==='daily'?day:Math.floor((day+3)/7);
+      pool=all.slice(start%all.length).concat(all.slice(0,start%all.length)).slice(0,test.total_questions);
     }
+
     if (customQuestionLimit && test.test_type === 'topic') {
       pool = pool.slice(0, Math.max(1, Math.min(customQuestionLimit, pool.length)));
     }
     if (pool.length === 0) {
-      pool = questions.slice(0, 5);
+
+      notify('No questions are available for this topic yet.', 'info');return;
     }
 
     setActiveExam({
@@ -529,6 +359,9 @@ export default function App() {
   // Submit Active Exam & Calculate Official UPSC Negative Marking
   const handleSubmitExam = () => {
     if (!activeExam) return;
+
+    if(submitted.current===activeExam.startedAt)return;
+    submitted.current=activeExam.startedAt;
     const { test, questions: examQs, selectedOptions, markedForReview, remainingSeconds, startedAt } = activeExam;
     const posMarks = test.paper === 'CSAT' ? rewardSettings.csat_positive : rewardSettings.gs1_positive;
     const negMarks = test.paper === 'CSAT' ? rewardSettings.csat_negative : rewardSettings.gs1_negative;
@@ -549,7 +382,7 @@ export default function App() {
           is_marked_for_review: marked,
           is_correct: false,
           marks_awarded: 0,
-          time_spent_seconds: 45,
+
         });
       } else if (sel === q.correct_option) {
         correctCount += 1;
@@ -559,7 +392,7 @@ export default function App() {
           is_marked_for_review: marked,
           is_correct: true,
           marks_awarded: posMarks,
-          time_spent_seconds: 50,
+
         });
       } else {
         incorrectCount += 1;
@@ -569,7 +402,7 @@ export default function App() {
           is_marked_for_review: marked,
           is_correct: false,
           marks_awarded: -negMarks,
-          time_spent_seconds: 55,
+
         });
       }
     });
@@ -580,7 +413,7 @@ export default function App() {
     const netScore = Number((rawMarks - negativeDeducted).toFixed(2));
     const maxMarks = Number((examQs.length * posMarks).toFixed(2));
     const accuracy = attemptedCount > 0 ? Number(((correctCount / attemptedCount) * 100).toFixed(1)) : 0;
-    const timeTaken = Math.max(15, test.duration_minutes * 60 - remainingSeconds);
+    const timeTaken = Math.min(test.duration_minutes*60,Math.max(0,Math.floor((Date.now()-Date.parse(startedAt))/1000)));
 
     const scorePercent = maxMarks > 0 ? (netScore / maxMarks) * 100 : 0;
     const qualifiedStatus =
@@ -592,7 +425,7 @@ export default function App() {
       test_title: test.title,
       test_type: test.test_type,
       paper: test.paper,
-      student_id: 'stu-arjun',
+      student_id: account.id,
       status: 'submitted',
       started_at: startedAt,
       submitted_at: new Date().toISOString(),
@@ -623,11 +456,11 @@ export default function App() {
       mock_gs1: rewardSettings.mock_test_xp,
       mock_csat: rewardSettings.mock_test_xp,
     };
-    recordQualifyingActivity(
+    if(attemptedCount>0)recordQualifyingActivity(
       'test_submitted',
-      newAttempt.id,
+      test.id+'-'+todayIST,
       `Submitted ${test.title} (Score: ${netScore}/${maxMarks})`,
-      xpMap[test.test_type] || 75,
+      xpMap[test.test_type] ?? 0,
       Math.ceil(timeTaken / 60)
     );
     setActiveTab('analytics');
@@ -659,37 +492,13 @@ export default function App() {
   }, [dailyActivities]);
 
   // Subject-wise Performance Aggregation for Charts & Study Plan Recommendations
-  const subjectPerformanceData = useMemo(() => {
-    const baseStats: Record<string, { subject: string; code: string; accuracy: number; attempted: number; subjectId: string }> = {
-      'subj-hist': { subject: 'History', code: 'HIST', accuracy: 74, attempted: 18, subjectId: 'subj-hist' },
-      'subj-geog': { subject: 'Geography', code: 'GEOG', accuracy: 68, attempted: 14, subjectId: 'subj-geog' },
-      'subj-pol': { subject: 'Polity', code: 'POL', accuracy: 82, attempted: 24, subjectId: 'subj-pol' },
-      'subj-econ': { subject: 'Economy', code: 'ECON', accuracy: 54, attempted: 15, subjectId: 'subj-econ' },
-      'subj-env': { subject: 'Environment', code: 'ENV', accuracy: 78, attempted: 16, subjectId: 'subj-env' },
-      'subj-sci': { subject: 'Sci & Tech', code: 'SCI', accuracy: 58, attempted: 12, subjectId: 'subj-sci' },
-      'subj-ca': { subject: 'Current Affairs', code: 'CA', accuracy: 71, attempted: 20, subjectId: 'subj-ca' },
-      'subj-art': { subject: 'Art & Culture', code: 'ART', accuracy: 62, attempted: 10, subjectId: 'subj-art' },
-      'subj-csat': { subject: 'CSAT II', code: 'CSAT', accuracy: 75, attempted: 16, subjectId: 'subj-csat' },
-    };
 
-    // Incorporate live answers from user's submitted exams
-    testAttempts.forEach((att) => {
-      att.answers.forEach((ans) => {
-        const q = questions.find((item) => item.id === ans.question_id);
-        if (q && baseStats[q.subject_id] && ans.selected_option) {
-          const item = baseStats[q.subject_id];
-          const prevCorrect = (item.accuracy / 100) * item.attempted;
-          const nextAttempted = item.attempted + 1;
-          const nextCorrect = prevCorrect + (ans.is_correct ? 1 : 0);
-          item.attempted = nextAttempted;
-          item.accuracy = Math.round((nextCorrect / nextAttempted) * 100);
-        }
-      });
-    });
-
-    return Object.values(baseStats);
-  }, [testAttempts, questions]);
-
+  const subjectPerformanceData=useMemo(()=>subjects.map(s=>{
+    const ids=new Set(questions.filter(q=>q.subject_id===s.id).map(q=>q.id));
+    const answers=testAttempts.flatMap(a=>a.answers).filter(a=>a.selected_option && ids.has(a.question_id));
+    return {subject:s.name,code:s.code,subjectId:s.id,attempted:answers.length,
+      accuracy:answers.length?Math.round(100*answers.filter(a=>a.is_correct).length/answers.length):0};
+  }).filter(s=>s.attempted>0),[questions,testAttempts]);
   const strongSubjects = useMemo(
     () => subjectPerformanceData.filter((s) => s.accuracy >= 70),
     [subjectPerformanceData]
@@ -702,12 +511,15 @@ export default function App() {
   // Regenerate Rule-Based Study Plan
   const handleRegenerateStudyPlan = () => {
     const newTasks: StudyPlanTask[] = [];
+    for(const ch of chapters.filter(c=>bookmarkedChapterIds.includes(c.id))){
+      newTasks.push({id:'revision-'+ch.id+'-'+todayIST,student_id:account.id,title:'Review '+ch.title,task_type:'revision',subject_id:ch.subject_id,chapter_id:ch.id,priority:'medium',target_date:todayIST,estimated_minutes:15,is_completed:false,recommendation_reason:'Bookmarked for revision.'});
+    }
     // 1. Weak subjects drill
     weakSubjects.forEach((ws, idx) => {
       const chap = chapters.find((c) => c.subject_id === ws.subjectId);
       newTasks.push({
-        id: 'task-gen-weak-' + idx + '-' + Date.now(),
-        student_id: 'stu-arjun',
+        id: 'weak-'+ws.subjectId+'-'+todayIST,
+        student_id: account.id,
         title: `Weak Subject Priority Drill: ${ws.subject} (${ chap ? chap.title : 'Core Concepts'})`,
         task_type: 'weak_topic_drill',
         subject_id: ws.subjectId,
@@ -724,8 +536,8 @@ export default function App() {
     const pendingChapters = chapters.filter((c) => !completedChapterIds.includes(c.id)).slice(0, 2);
     pendingChapters.forEach((ch, idx) => {
       newTasks.push({
-        id: 'task-gen-chap-' + idx + '-' + Date.now(),
-        student_id: 'stu-arjun',
+        id: 'chapter-'+ch.id+'-'+todayIST,
+        student_id: account.id,
         title: `Complete Chapter: ${ch.title}`,
         task_type: 'study_chapter',
         subject_id: ch.subject_id,
@@ -740,20 +552,21 @@ export default function App() {
 
     // 3. Daily Streak Qualifier Quiz
     newTasks.push({
-      id: 'task-gen-quiz-' + Date.now(),
-      student_id: 'stu-arjun',
+      id: 'quiz-'+todayIST,
+      student_id: account.id,
       title: 'Attempt Daily Prelims Mini-Quiz (IST Streak Qualifier)',
       task_type: 'practice_test',
       subject_id: 'subj-pol',
-      test_id: 'test-daily-quiz',
+      test_id: daily?.id,
       priority: 'high',
       target_date: todayIST,
-      estimated_minutes: 15,
+      estimated_minutes: daily?.duration_minutes??10,
       is_completed: false,
       recommendation_reason: 'Rule Engine: Daily timed MCQ practice locks in your IST streak and sharpens 1/3rd negative marking elimination.',
     });
 
-    setStudyPlanTasks(newTasks);
+    const finished=new Set(studyPlanTasks.filter(t=>t.is_completed).map(t=>t.id));
+    setStudyPlanTasks(newTasks.map(t=>({...t,is_completed:finished.has(t.id)})));
     notify('Refreshed rule-based Personalized Study Plan based on your latest accuracy & syllabus progress!', 'success');
   };
 
@@ -775,26 +588,41 @@ export default function App() {
   };
 
   // Admin Handlers
-  const handleUpdateApproval = (id: string, status: ApprovalStatus) => {
-    setApprovals((prev) =>
-      prev.map((a) =>
-        a.id === id
-          ? {
-              ...a,
-              status,
-              reviewed_at: new Date().toISOString(),
-              review_notes: status === 'approved' ? 'Approved by Administrator' : 'Access request rejected by Administrator',
-            }
-          : a
-      )
-    );
-    notify(`Student access status updated to "${status.toUpperCase()}".`, status === 'approved' ? 'success' : 'warning');
-  };
 
-  const handleAddChapter = (e: React.FormEvent) => {
+  const catalogRevision=React.useRef(account.catalog.revision);
+  const publishing=React.useRef(false);
+  const approvedSettings=React.useRef(rewardSettings);
+  async function publish(changes:Partial<Catalog>){
+    if(!isAdmin||publishing.current)return false;
+    if(changes.rewardSettings && Object.values(changes.rewardSettings).some(x=>!Number.isFinite(x)||x<0)){
+      notify('Use non-negative reward values.','warning');return false;
+    }
+    publishing.current=true;
+    try{
+      const contents={chapters,questions,tests,rewardSettings:approvedSettings.current,...changes};
+      catalogRevision.current=await portal<number>('publish',{contents,revision:catalogRevision.current});
+      approvedSettings.current=contents.rewardSettings;
+      return true;
+    }catch(e){notify((e as Error).message,'warning');return false;}
+    finally{publishing.current=false;}
+  }
+  async function students(){
+    if(!isAdmin)return;
+    try{setApprovals(await portal<StudentApproval[]>('students'));}
+    catch(e){notify((e as Error).message,'warning');}
+  }
+  useEffect(()=>{if(activeTab==='admin'&&adminSubTab==='approvals')void students();},[activeTab,adminSubTab]);
+  async function handleUpdateApproval(id:string,status:ApprovalStatus){
+    if(!isAdmin)return;
+    try{
+      setApprovals(await portal<StudentApproval[]>('review',{id,status}));
+      notify('Access request '+status);
+    }catch(e){notify((e as Error).message,'warning');}
+  }
+  const handleAddChapter = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newChapterTitle.trim()) {
-      notify('Please enter a chapter title.', 'warning');
+    if (!newChapterTitle.trim() || !newChapterNotes.trim()) {
+      notify('Enter a chapter title and study notes.', 'warning');
       return;
     }
     const subjChaps = chapters.filter((c) => c.subject_id === newChapterSubj);
@@ -814,15 +642,16 @@ export default function App() {
       ],
       pdf_title: newChapterPdf || 'UPSC_Authorized_Notes.pdf',
     };
-    setChapters((prev) => [...prev, newChap]);
+    if(!await publish({chapters:[...chapters,newChap]}))return;
+    setChapters([...chapters,newChap]);
     setNewChapterTitle('');
     notify(`Created Chapter "${newChap.title}" under selected UPSC subject!`, 'success');
   };
 
-  const handleAddSingleQuestion = (e: React.FormEvent) => {
+  const handleAddSingleQuestion = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newQText.trim() || !newQOptA.trim() || !newQOptB.trim()) {
-      notify('Please fill question text and options.', 'warning');
+    if ([newQText,newQOptA,newQOptB,newQOptC,newQOptD,newQExplanation].some(v=>!v.trim()) || !subjects.some(s=>s.id===newQSubj&&s.paper===newQPaper)) {
+      notify('Choose a matching paper and subject, enter the question, four options and an explanation.', 'warning');
       return;
     }
     const qObj: Question = {
@@ -834,14 +663,15 @@ export default function App() {
       question_text: newQText.trim(),
       option_a: newQOptA.trim(),
       option_b: newQOptB.trim(),
-      option_c: newQOptC.trim() || 'Both A and B',
-      option_d: newQOptD.trim() || 'Neither A nor B',
+      option_c: newQOptC.trim(),
+      option_d: newQOptD.trim(),
       correct_option: newQCorrect,
-      explanation: newQExplanation.trim() || 'Verified UPSC Prelims explanation.',
+      explanation: newQExplanation.trim(),
       source_reference: 'Admin Uploaded Question Bank',
       is_published: true,
     };
-    setQuestions((prev) => [qObj, ...prev]);
+    if(!await publish({questions:[qObj,...questions]}))return;
+    setQuestions([qObj,...questions]);
     setNewQText('');
     setNewQOptA('');
     setNewQOptB('');
@@ -851,7 +681,7 @@ export default function App() {
     notify('Added new UPSC Prelims MCQ to Question Bank!', 'success');
   };
 
-  const handleBulkCsvUpload = () => {
+  const handleBulkCsvUpload = async () => {
     const lines = csvUploadText
       .split('\n')
       .map((l) => l.trim())
@@ -862,8 +692,8 @@ export default function App() {
     }
     const imported: Question[] = [];
     lines.forEach((line, idx) => {
-      const parts = line.split(',').map((p) => p.trim());
-      if (parts.length >= 8) {
+      const parts = line.split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/).map(p=>p.trim().replace(/^"(.*)"$/,'$1').replace(/""/g,'"'));
+      if (parts.length >= 9 && parts.slice(0,9).every(Boolean) && subjects.some(s=>s.id===parts[0] && s.paper===parts[1]) && /^[ABCD]$/i.test(parts[7])) {
         imported.push({
           id: 'q-csv-' + Date.now() + '-' + idx,
           subject_id: parts[0] || 'subj-econ',
@@ -876,27 +706,29 @@ export default function App() {
           option_c: parts[5],
           option_d: parts[6],
           correct_option: (['A', 'B', 'C', 'D'].includes(parts[7].toUpperCase()) ? parts[7].toUpperCase() : 'B') as 'A' | 'B' | 'C' | 'D',
-          explanation: parts.slice(8).join(', ') || 'Imported via Admin CSV uploader.',
+          explanation: parts.slice(8).join(', '),
           source_reference: 'Admin CSV Batch Import',
           is_published: true,
         });
       }
     });
-    if (imported.length === 0) {
+    if (imported.length !== lines.length) {
       notify('Invalid CSV format. Expected: subject_id,paper,question,optA,optB,optC,optD,correctOpt,explanation', 'warning');
       return;
     }
-    setQuestions((prev) => [...imported, ...prev]);
+    if(!await publish({questions:[...imported,...questions]}))return;
+    setQuestions([...imported,...questions]);
     notify(`Successfully imported ${imported.length} UPSC question(s) from CSV!`, 'success');
   };
 
-  const handleCreateTest = (e: React.FormEvent) => {
+  const handleCreateTest = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newTestTitle.trim()) {
       notify('Enter a test title.', 'warning');
       return;
     }
     const matchingQs = questions.filter((q) => q.paper === newTestPaper).map((q) => q.id);
+    if(!matchingQs.length||newTestDuration<=0 || (newTestType==='mock_csat'&&newTestPaper!=='CSAT') || (newTestType==='mock_gs1'&&newTestPaper!=='GS-I')){notify('Choose a matching paper and a positive duration.','warning');return;}
     const created: TestItem = {
       id: 'test-custom-' + Date.now(),
       title: newTestTitle.trim(),
@@ -911,7 +743,8 @@ export default function App() {
       is_published: true,
       question_ids: matchingQs,
     };
-    setTests((prev) => [created, ...prev]);
+    if(!await publish({tests:[created,...tests]}))return;
+    setTests([created,...tests]);
     setNewTestTitle('');
     notify(`Created and published "${created.title}"!`, 'success');
   };
@@ -931,10 +764,10 @@ export default function App() {
   const last14DaysIST = useMemo(() => {
     const days: { date: string; label: string; active: boolean }[] = [];
     for (let i = 13; i >= 0; i--) {
-      const d = new Date('2026-11-18T00:00:00+05:30');
-      d.setDate(d.getDate() - i);
+      const d = new Date(todayIST+'T12:00:00Z');
+      d.setUTCDate(d.getUTCDate() - i);
       const iso = d.toISOString().slice(0, 10);
-      const label = d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' });
+      const label = d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short',timeZone:'UTC' });
       days.push({
         date: iso,
         label,
@@ -966,33 +799,24 @@ export default function App() {
     testAttempts.find((a) => a.id === selectedAttemptId) || testAttempts[0];
 
   // Daily & Weekly Chart Series for Recharts
-  const dailyTrendData = useMemo(() => {
-    return [
-      { day: '12 Nov', scorePercent: 52, accuracy: 60, minutes: 140 },
-      { day: '13 Nov', scorePercent: 56, accuracy: 64, minutes: 165 },
-      { day: '14 Nov', scorePercent: 55, accuracy: 63, minutes: 150 },
-      { day: '15 Nov', scorePercent: 61, accuracy: 68, minutes: 190 },
-      { day: '16 Nov', scorePercent: 64, accuracy: 71, minutes: 210 },
-      { day: '17 Nov', scorePercent: 67, accuracy: 75, minutes: 195 },
-      {
-        day: '18 Nov',
-        scorePercent: activeAttempt
-          ? Math.max(0, Math.round((activeAttempt.net_score / Math.max(1, activeAttempt.max_marks)) * 100))
-          : 72,
-        accuracy: averageAccuracy || 74,
-        minutes: Math.max(120, todayLoggedMinutes),
-      },
-    ];
-  }, [activeAttempt, averageAccuracy, todayLoggedMinutes]);
 
-  const weeklyComparisonData = [
-    { week: 'Week 1 (Oct)', gs1Net: 74, csatNet: 62, targetCutoff: 90 },
-    { week: 'Week 2 (Nov)', gs1Net: 82, csatNet: 71, targetCutoff: 90 },
-    { week: 'Week 3 (Nov)', gs1Net: 89, csatNet: 78, targetCutoff: 90 },
-    { week: 'Current Week', gs1Net: 96, csatNet: 86, targetCutoff: 90 },
-  ];
-
-  const phone = mobile && viewMode === 'app' && sessionMode !== 'pending_student';
+  const dailyTrendData=last14DaysIST.slice(-7).map(({date,label})=>{
+    const attempts=testAttempts.filter(a=>ist(new Date(a.submitted_at))===date);
+    const marks=attempts.reduce((v,a)=>v+a.max_marks,0);
+    const attempted=attempts.reduce((v,a)=>v+a.attempted_count,0);
+    return {day:label,scorePercent:marks?Math.round(100*attempts.reduce((v,a)=>v+a.net_score,0)/marks):null,
+      accuracy:attempted?Math.round(100*attempts.reduce((v,a)=>v+a.correct_count,0)/attempted):null,
+      minutes:dailyActivities.filter(a=>a.activity_date_ist===date).reduce((v,a)=>v+a.minutes_logged,0)};
+  });
+  const weeklyComparisonData=[-21,-14,-7,0].map(n=>{
+    const end=offset(todayIST,n),start=offset(end,-6);
+    function score(type:TestType){
+      const pool=testAttempts.filter(a=>a.test_type===type && ist(new Date(a.submitted_at))>=start && ist(new Date(a.submitted_at))<=end);
+      return pool.length?Math.round(pool.reduce((v,a)=>v+a.net_score/a.max_marks,0)*200/pool.length):null;
+    }
+    return {week:start.slice(5),gs1Net:score('mock_gs1'),csatNet:score('mock_csat')};
+  });
+  const phone=mobile;
   const daily = tests.find(t => t.test_type === 'daily' && t.is_published);
   const go = (tab: typeof activeTab) => {
     setMobileMenuOpen(false);
@@ -1001,7 +825,7 @@ export default function App() {
   };
   useEffect(() => {
     if (mobile) window.scrollTo(0, 0);
-  }, [activeTab,viewMode,mobileMenuOpen,!!activeExam]);
+  }, [activeTab,mobileMenuOpen,!!activeExam]);
 
   return (
     <div data-phone={phone || undefined} className={darkMode ? 'dark bg-slate-950 text-slate-100 min-h-screen' : 'bg-slate-50 text-slate-900 min-h-screen'}>
@@ -1010,7 +834,7 @@ export default function App() {
         {toasts.map((t) => (
           <div
             key={t.id}
-            className={`pointer-events-auto flex items-center justify-between gap-3 px-4 py-3 rounded-xl shadow-lg border text-sm font-medium transition-all ${
+            className={`pointer-events-none flex items-center justify-between gap-3 px-4 py-3 rounded-xl shadow-lg border text-sm font-medium transition-all ${
               t.type === 'success'
                 ? 'bg-emerald-950/95 text-emerald-100 border-emerald-700'
                 : t.type === 'warning'
@@ -1025,7 +849,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => setToasts((prev) => prev.filter((item) => item.id !== t.id))}
-              className="text-slate-400 hover:text-white p-1"
+              className="pointer-events-auto text-slate-400 hover:text-white p-1"
               aria-label="Close notification"
             >
               <X className="w-3.5 h-3.5" />
@@ -1042,7 +866,6 @@ export default function App() {
       <header className={`sticky top-0 z-40 border-b backdrop-blur-md ${darkMode ? 'bg-slate-900/90 border-slate-800' : 'bg-white/90 border-slate-200'}`}>
         <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            {viewMode === 'app' && (
               <button
                 type="button"
                 onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
@@ -1051,10 +874,9 @@ export default function App() {
               >
                 <Menu className="w-5 h-5" />
               </button>
-            )}
             <button
               type="button"
-              onClick={() => phone ? go('dashboard') : setViewMode('landing')}
+              onClick={() => go('dashboard')}
               className="flex items-center gap-2.5 text-left group"
             >
               <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-indigo-600 to-blue-700 flex items-center justify-center text-white font-bold shadow-sm">
@@ -1068,64 +890,14 @@ export default function App() {
                   </span>
                 </div>
                 <p className="text-xs text-slate-500 dark:text-slate-400 hidden sm:block">
-                  100% Free GS Paper I & CSAT Paper II Preparation Portal
+                  GS Paper I & CSAT Paper II Preparation Portal
                 </p>
               </div>
             </button>
           </div>
 
-          {/* Right Header Controls: Role Switcher, Theme Toggle & Portal Navigation */}
-          <div className="flex items-center gap-2 sm:gap-3">
-            {/* Instant Role / Approval State Switcher for Testing RLS & Admin Gate */}
-            <div className="hidden md:flex items-center gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-lg border border-slate-200 dark:border-slate-700 text-xs">
-              <button
-                type="button"
-                onClick={() => {
-                  setSessionMode('approved_student');
-                  setViewMode('app');
-                  notify('Switched to Approved Student Account (Full RLS Access).', 'info');
-                }}
-                className={`px-2.5 py-1 rounded-md font-medium transition ${
-                  sessionMode === 'approved_student'
-                    ? 'bg-indigo-600 text-white shadow-sm'
-                    : 'text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
-                }`}
-              >
-                Approved Student
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setSessionMode('pending_student');
-                  setViewMode('app');
-                  notify('Switched to Unapproved Student (Pending Admin Approval Gate).', 'warning');
-                }}
-                className={`px-2.5 py-1 rounded-md font-medium transition ${
-                  sessionMode === 'pending_student'
-                    ? 'bg-amber-600 text-white shadow-sm'
-                    : 'text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
-                }`}
-              >
-                Pending Gate
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setSessionMode('admin');
-                  setViewMode('app');
-                  setActiveTab('admin');
-                  notify('Switched to Verified Administrator Role.', 'success');
-                }}
-                className={`px-2.5 py-1 rounded-md font-medium transition ${
-                  sessionMode === 'admin'
-                    ? 'bg-emerald-600 text-white shadow-sm'
-                    : 'text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
-                }`}
-              >
-                Admin Role
-              </button>
-            </div>
 
+          <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={() => setDarkMode(!darkMode)}
@@ -1135,544 +907,12 @@ export default function App() {
               {darkMode ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4 text-slate-600" />}
             </button>
 
-            {viewMode === 'landing' ? (
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAuthMode('login');
-                    setViewMode('auth');
-                  }}
-                  className="px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800"
-                >
-                  Login
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setViewMode('app');
-                    setActiveTab('dashboard');
-                  }}
-                  className="px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm flex items-center gap-1.5"
-                >
-                  <span>Student Portal</span>
-                  <ArrowRight className="w-4 h-4" />
-                </button>
-              </div>
-            ) : (
-              <button
-                type="button"
-                aria-label="Landing page" onClick={() => setViewMode('landing')}
-                className="px-3 py-1.5 rounded-lg text-xs font-semibold border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-1.5"
-              >
-                <LogOut className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Landing Page</span>
-              </button>
-            )}
+            {account.status!=='device' && <button type="button" disabled={sync.status==='Saving…'} aria-label="Sign out" onClick={()=>{if(!sync.status||confirm('Unsaved progress will be lost. Sign out?'))void logout();}} className="flex gap-1 items-center"><LogOut size={18}/><span className="hidden sm:block">Sign out</span></button>}
           </div>
         </div>
       </header>
-
-      {/* =====================================================================
-          VIEW 1: PROFESSIONAL EDUCATIONAL LANDING PAGE (HOMEPAGE)
-      ===================================================================== */}
-      {viewMode === 'landing' && (
-        <main className="max-w-7xl mx-auto px-4 sm:px-6 py-8 sm:py-12 space-y-14">
-          {/* Hero Section */}
-          <section className="relative rounded-3xl overflow-hidden bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900 text-white p-6 sm:p-12 shadow-xl border border-indigo-500/20">
-            <div className="max-w-3xl space-y-6">
-              <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-indigo-500/20 border border-indigo-400/30 text-indigo-200 text-xs font-semibold">
-                <ShieldCheck className="w-4 h-4 text-emerald-400" />
-                <span>100% Free for Approved Aspirants • Zero Paid Subscriptions • Official NCERT & PIB Aligned</span>
-              </div>
-              <h1 className="text-3xl sm:text-5xl font-extrabold tracking-tight leading-tight">
-                Master the UPSC Civil Services Preliminary Examination with Precision.
-              </h1>
-              <p className="text-slate-300 text-base sm:text-lg leading-relaxed">
-                Structured syllabus coverage across all 9 UPSC Prelims categories, realistic GS Paper I (+2.0 / -0.66) and CSAT Paper II (+2.5 / -0.83, 33% qualifying) full-length mock examinations, Recharts analytics, rule-based study planning, and IST daily learning streaks.
-              </p>
-              <div className="flex flex-wrap items-center gap-3 pt-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSessionMode('approved_student');
-                    setViewMode('app');
-                    setActiveTab('dashboard');
-                  }}
-                  className="px-6 py-3.5 rounded-xl bg-indigo-500 hover:bg-indigo-400 text-white font-bold text-sm shadow-lg flex items-center gap-2 transition"
-                >
-                  <span>Get Started — Enter Student Dashboard</span>
-                  <ArrowRight className="w-4 h-4" />
-                </button>
-                <button onClick={() => { setViewMode('app'); setActiveTab('scanner'); }}
-                  className="flex gap-2 items-center px-5 py-3.5 rounded-xl bg-white text-indigo-800 font-semibold text-sm">
-                  <ScanLine size={18}/> Scan question paper
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAuthMode('login');
-                    setViewMode('auth');
-                  }}
-                  className="px-5 py-3.5 rounded-xl bg-white/10 hover:bg-white/20 text-white font-semibold text-sm border border-white/20 transition"
-                >
-                  Student Login / Signup
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSessionMode('admin');
-                    setViewMode('app');
-                    setActiveTab('roadmap');
-                  }}
-                  className="px-5 py-3.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-200 font-semibold text-sm border border-emerald-400/30 transition"
-                >
-                  View 18-Table SQL & 7-Day Roadmap
-                </button>
-              </div>
-            </div>
-
-            {/* Official Exam Pattern Highlights Strip */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mt-10 pt-8 border-t border-white/10">
-              <div className="bg-white/5 rounded-2xl p-4 border border-white/10">
-                <p className="text-xs text-indigo-300 font-medium">GS Paper I (Merit Rank)</p>
-                <p className="text-xl font-bold mt-1">100 MCQs • 200M</p>
-                <p className="text-xs text-slate-400 mt-0.5">+2.00 Correct | -0.66 Wrong</p>
-              </div>
-              <div className="bg-white/5 rounded-2xl p-4 border border-white/10">
-                <p className="text-xs text-emerald-300 font-medium">CSAT Paper II (Qualifying)</p>
-                <p className="text-xl font-bold mt-1">80 MCQs • 200M</p>
-                <p className="text-xs text-slate-400 mt-0.5">+2.50 Correct | -0.83 Wrong (33% Pass)</p>
-              </div>
-              <div className="bg-white/5 rounded-2xl p-4 border border-white/10">
-                <p className="text-xs text-amber-300 font-medium">Complete Prelims Syllabus</p>
-                <p className="text-xl font-bold mt-1">9 Core Subjects</p>
-                <p className="text-xs text-slate-400 mt-0.5">NCERT, PIB & UPSC Referenced</p>
-              </div>
-              <div className="bg-white/5 rounded-2xl p-4 border border-white/10">
-                <p className="text-xs text-purple-300 font-medium">Database & Hosting</p>
-                <p className="text-xl font-bold mt-1">18 RLS Tables</p>
-                <p className="text-xs text-slate-400 mt-0.5">Supabase + GitHub / Cloudflare</p>
-              </div>
-            </div>
-          </section>
-
-          {/* 4 Module Previews: Study Materials, Practice Tests, Analytics, Study Plan + Streaks */}
-          <section className="space-y-6">
-            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
-              <div>
-                <h2 className="text-2xl font-bold">Comprehensive Prelims Preparation Ecosystem</h2>
-                <p className="text-sm text-slate-600 dark:text-slate-400">
-                  Built specifically for serious UPSC Civil Services Preliminary Examination aspirants.
-                </p>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-              {/* Card 1 */}
-              <div className="rounded-2xl p-6 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col justify-between">
-                <div className="space-y-3">
-                  <div className="w-11 h-11 rounded-xl bg-indigo-100 dark:bg-indigo-950 text-indigo-600 dark:text-indigo-400 flex items-center justify-center">
-                    <BookOpen className="w-5 h-5" />
-                  </div>
-                  <h3 className="font-bold text-lg">9-Subject Study Materials</h3>
-                  <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
-                    History, Geography, Polity, Economy, Environment, Science & Tech, Current Affairs, Art & Culture, and CSAT with chapter completion and official NCERT/PIB links.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setViewMode('app');
-                    setActiveTab('materials');
-                  }}
-                  className="mt-5 text-xs font-bold text-indigo-600 dark:text-indigo-400 flex items-center gap-1 hover:underline"
-                >
-                  <span>Explore Syllabus & Notes</span>
-                  <ChevronRight className="w-4 h-4" />
-                </button>
-              </div>
-
-              {/* Card 2 */}
-              <div className="rounded-2xl p-6 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col justify-between">
-                <div className="space-y-3">
-                  <div className="w-11 h-11 rounded-xl bg-emerald-100 dark:bg-emerald-950 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
-                    <Clock className="w-5 h-5" />
-                  </div>
-                  <h3 className="font-bold text-lg">Prelims Mock Exam Engine</h3>
-                  <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
-                    Topic-wise tests, Daily Quiz, Weekly Timed Tests, and Full-Length GS Paper I & CSAT Paper II Mocks with question palette, Mark for Review, and 1/3rd negative marking.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setViewMode('app');
-                    setActiveTab('tests');
-                  }}
-                  className="mt-5 text-xs font-bold text-emerald-600 dark:text-emerald-400 flex items-center gap-1 hover:underline"
-                >
-                  <span>Launch Practice & Mock Tests</span>
-                  <ChevronRight className="w-4 h-4" />
-                </button>
-              </div>
-
-              {/* Card 3 */}
-              <div className="rounded-2xl p-6 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col justify-between">
-                <div className="space-y-3">
-                  <div className="w-11 h-11 rounded-xl bg-blue-100 dark:bg-blue-950 text-blue-600 dark:text-blue-400 flex items-center justify-center">
-                    <BarChart3 className="w-5 h-5" />
-                  </div>
-                  <h3 className="font-bold text-lg">Performance Tracking</h3>
-                  <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
-                    Interactive Recharts analytics for daily/weekly scores, accuracy trajectories, raw vs net marks after negative penalty, and subject-wise strengths & weaknesses.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setViewMode('app');
-                    setActiveTab('analytics');
-                  }}
-                  className="mt-5 text-xs font-bold text-blue-600 dark:text-blue-400 flex items-center gap-1 hover:underline"
-                >
-                  <span>Inspect Recharts Analytics</span>
-                  <ChevronRight className="w-4 h-4" />
-                </button>
-              </div>
-
-              {/* Card 4 */}
-              <div className="rounded-2xl p-6 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col justify-between">
-                <div className="space-y-3">
-                  <div className="w-11 h-11 rounded-xl bg-amber-100 dark:bg-amber-950 text-amber-600 dark:text-amber-400 flex items-center justify-center">
-                    <Flame className="w-5 h-5" />
-                  </div>
-                  <h3 className="font-bold text-lg">Study Plan, Streaks & XP</h3>
-                  <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
-                    Rule-based daily study recommendations targeting weak subjects, integrated with an IST (`Asia/Kolkata`) streak calendar, XP rewards, and achievement badges.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setViewMode('app');
-                    setActiveTab('study-plan');
-                  }}
-                  className="mt-5 text-xs font-bold text-amber-600 dark:text-amber-400 flex items-center gap-1 hover:underline"
-                >
-                  <span>Open Study Plan & Streaks</span>
-                  <ChevronRight className="w-4 h-4" />
-                </button>
-              </div>
-            </div>
-          </section>
-
-          {/* All 9 UPSC Prelims Categories Preview Grid */}
-          <section className="space-y-4">
-            <h2 className="text-xl font-bold">All 9 Mandatory UPSC Prelims Categories Built-In</h2>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-              {subjects.map((subj) => (
-                <div
-                  key={subj.id}
-                  className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex flex-col justify-between gap-3"
-                >
-                  <div>
-                    <div className="flex items-center justify-between gap-2 mb-2">
-                      <span className="text-xs font-bold px-2.5 py-0.5 rounded-md bg-indigo-50 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300">
-                        {subj.code}
-                      </span>
-                      <span className="text-xs font-semibold text-slate-500">{subj.paper}</span>
-                    </div>
-                    <h3 className="font-bold text-sm sm:text-base">{subj.name}</h3>
-                    <p className="text-xs text-slate-600 dark:text-slate-400 mt-1 line-clamp-2">{subj.description}</p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSelectedSubjectId(subj.id);
-                      const firstChap = chapters.find((c) => c.subject_id === subj.id);
-                      if (firstChap) setSelectedChapterId(firstChap.id);
-                      setViewMode('app');
-                      setActiveTab('materials');
-                    }}
-                    className="text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:underline text-left"
-                  >
-                    Open {subj.category} Chapters →
-                  </button>
-                </div>
-              ))}
-            </div>
-          </section>
-
-          {/* Footer with About, Privacy Policy, Terms, and Contact */}
-          <footer className="pt-8 border-t border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-slate-500">
-            <div>
-              <span className="font-bold text-slate-700 dark:text-slate-300">Sankalp UPSC Prelims Platform</span> — Free Private-Access Portal for Civil Services Aspirants.
-            </div>
-            <div className="flex flex-wrap items-center gap-4">
-              <button type="button" onClick={() => setFooterModal('about')} className="hover:underline">
-                About
-              </button>
-              <button type="button" onClick={() => setFooterModal('privacy')} className="hover:underline">
-                Privacy Policy
-              </button>
-              <button type="button" onClick={() => setFooterModal('terms')} className="hover:underline">
-                Terms of Access
-              </button>
-              <button type="button" onClick={() => setFooterModal('contact')} className="hover:underline">
-                Contact & Official Links
-              </button>
-            </div>
-          </footer>
-        </main>
-      )}
-
-      {/* Footer Information Modal */}
-      {footerModal && (
-        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-lg w-full p-6 space-y-4 shadow-xl">
-            <div className="flex items-center justify-between">
-              <h3 className="font-bold text-lg capitalize">{footerModal} — Sankalp UPSC Portal</h3>
-              <button
-                type="button"
-                onClick={() => setFooterModal(null)}
-                className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <div className="text-sm text-slate-600 dark:text-slate-300 space-y-2 leading-relaxed">
-              {footerModal === 'about' && (
-                <p>
-                  Sankalp UPSC is a 100% free, English-medium preparation portal focused exclusively on the UPSC Civil Services Preliminary Examination (GS Paper I & CSAT Paper II). Built on a ₹0 free-tier stack (React, Vite, Tailwind, Supabase PostgreSQL with Row Level Security, and Cloudflare/GitHub Pages).
-                </p>
-              )}
-              {footerModal === 'privacy' && (
-                <p>
-                  Student progress, test attempts, and study plans are isolated per student via Supabase PostgreSQL Row Level Security (`auth.uid() = student_id`). No student data is sold or shared with third parties.
-                </p>
-              )}
-              {footerModal === 'terms' && (
-                <p>
-                  Access is restricted to approved students. Study materials link directly to official public-domain government sources (UPSC, NCERT, PIB) and original faculty notes without republishing copyrighted commercial textbooks.
-                </p>
-              )}
-              {footerModal === 'contact' && (
-                <div className="space-y-2">
-                  <p>For student access approval or content corrections, contact the platform administrator via the Admin Dashboard.</p>
-                  <p className="text-xs">
-                    Official References:{' '}
-                    <a href="https://upsc.gov.in/" target="_blank" rel="noreferrer" className="text-indigo-600 underline">
-                      UPSC Official Website
-                    </a>{' '}
-                    |{' '}
-                    <a href="https://ncert.nic.in/" target="_blank" rel="noreferrer" className="text-indigo-600 underline">
-                      NCERT Textbooks
-                    </a>{' '}
-                    |{' '}
-                    <a href="https://www.pib.gov.in/" target="_blank" rel="noreferrer" className="text-indigo-600 underline">
-                      Press Information Bureau (PIB)
-                    </a>
-                  </p>
-                </div>
-              )}
-            </div>
-            <div className="flex justify-end">
-              <button
-                type="button"
-                onClick={() => setFooterModal(null)}
-                className="px-4 py-2 rounded-lg bg-indigo-600 text-white text-xs font-semibold"
-              >
-                Close
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* =====================================================================
-          VIEW 2: STUDENT AUTHENTICATION (LOGIN / SIGNUP / PASSWORD RESET)
-      ===================================================================== */}
-      {viewMode === 'auth' && (
-        <main className="max-w-md mx-auto px-4 py-12">
-          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-6 sm:p-8 shadow-lg space-y-6">
-            <div className="text-center space-y-1">
-              <h2 className="text-2xl font-extrabold">
-                {authMode === 'login'
-                  ? 'Student & Admin Login'
-                  : authMode === 'signup'
-                  ? 'Register Aspirant Account'
-                  : 'Reset Password'}
-              </h2>
-              <p className="text-xs text-slate-500">
-                Protected by Supabase Auth & PostgreSQL Row Level Security
-              </p>
-            </div>
-
-            <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-semibold">
-              <button
-                type="button"
-                onClick={() => setAuthMode('login')}
-                className={`py-2 rounded-lg ${authMode === 'login' ? 'bg-white dark:bg-slate-900 shadow-sm text-indigo-600' : 'text-slate-500'}`}
-              >
-                Login
-              </button>
-              <button
-                type="button"
-                onClick={() => setAuthMode('signup')}
-                className={`py-2 rounded-lg ${authMode === 'signup' ? 'bg-white dark:bg-slate-900 shadow-sm text-indigo-600' : 'text-slate-500'}`}
-              >
-                Sign Up
-              </button>
-              <button
-                type="button"
-                onClick={() => setAuthMode('reset')}
-                className={`py-2 rounded-lg ${authMode === 'reset' ? 'bg-white dark:bg-slate-900 shadow-sm text-indigo-600' : 'text-slate-500'}`}
-              >
-                Reset
-              </button>
-            </div>
-
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (authMode === 'signup') {
-                  const newReq: StudentApproval = {
-                    id: 'appr-' + Date.now(),
-                    student_id: 'stu-' + Date.now(),
-                    student_name: authName || 'New Aspirant',
-                    student_email: authEmail,
-                    target_year: authTargetYear,
-                    status: 'pending',
-                    review_notes: 'Submitted via Student Signup — awaiting Admin approval.',
-                    requested_at: new Date().toISOString(),
-                  };
-                  setApprovals((prev) => [newReq, ...prev]);
-                  setSessionMode('pending_student');
-                  setViewMode('app');
-                  notify('Account created! Your access request is now pending Administrator approval.', 'info');
-                } else if (authMode === 'reset') {
-                  notify(`Password reset instructions sent to ${authEmail}.`, 'success');
-                  setAuthMode('login');
-                } else {
-                  setViewMode('app');
-                  notify(`Welcome back, ${authName}!`, 'success');
-                }
-              }}
-              className="space-y-4"
-            >
-              {authMode === 'signup' && (
-                <div>
-                  <label className="block text-xs font-semibold mb-1">Full Name</label>
-                  <input
-                    type="text"
-                    value={authName}
-                    onChange={(e) => setAuthName(e.target.value)}
-                    required
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-transparent text-sm"
-                  />
-                </div>
-              )}
-
-              <div>
-                <label className="block text-xs font-semibold mb-1">Email Address</label>
-                <input
-                  type="email"
-                  value={authEmail}
-                  onChange={(e) => setAuthEmail(e.target.value)}
-                  required
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-transparent text-sm"
-                />
-              </div>
-
-              {authMode !== 'reset' && (
-                <div>
-                  <label className="block text-xs font-semibold mb-1">Password</label>
-                  <input
-                    type="password"
-                    value={authPassword}
-                    onChange={(e) => setAuthPassword(e.target.value)}
-                    required
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-transparent text-sm"
-                  />
-                </div>
-              )}
-
-              {authMode === 'signup' && (
-                <div>
-                  <label className="block text-xs font-semibold mb-1">Target UPSC Prelims Attempt Year</label>
-                  <select
-                    value={authTargetYear}
-                    onChange={(e) => setAuthTargetYear(Number(e.target.value))}
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm"
-                  >
-                    <option value={2027}>UPSC CSE Prelims 2027</option>
-                    <option value={2028}>UPSC CSE Prelims 2028</option>
-                  </select>
-                </div>
-              )}
-
-              <button
-                type="submit"
-                className="w-full py-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-sm shadow-md transition"
-              >
-                {authMode === 'login'
-                  ? 'Sign In to Portal'
-                  : authMode === 'signup'
-                  ? 'Submit Registration for Approval'
-                  : 'Send Password Reset Link'}
-              </button>
-            </form>
-          </div>
-        </main>
-      )}
-
-      {/* =====================================================================
-          VIEW 3: AUTHENTICATED APPLICATION (PENDING GATE OR MAIN PORTAL)
-      ===================================================================== */}
-      {viewMode === 'app' && sessionMode === 'pending_student' && (
-        <main className="max-w-xl mx-auto px-4 py-14">
-          <div className="bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-800 rounded-2xl p-6 sm:p-8 text-center space-y-5 shadow-lg">
-            <div className="w-14 h-14 rounded-2xl bg-amber-100 dark:bg-amber-950 text-amber-600 dark:text-amber-400 flex items-center justify-center mx-auto">
-              <Lock className="w-7 h-7" />
-            </div>
-            <h2 className="text-2xl font-extrabold">Student Access Pending Admin Approval</h2>
-            <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-              Your account (<strong>{authEmail}</strong>) has been created, and a record has been inserted into <code className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800">public.student_approvals</code> with status <code className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800">pending</code>.
-            </p>
-            <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 text-left text-xs space-y-1.5 border border-slate-200 dark:border-slate-700">
-              <p className="font-bold text-slate-700 dark:text-slate-200">How Authorization Enforces This Gate:</p>
-              <p>• Supabase PostgreSQL helper <code className="font-mono">public.is_approved_student()</code> blocks queries to <code className="font-mono">study_materials</code>, <code className="font-mono">questions</code>, and <code className="font-mono">tests</code> until an Administrator approves your account.</p>
-            </div>
-            <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setSessionMode('admin');
-                  setActiveTab('admin');
-                  notify('Switched to Admin View — you can approve pending students here.', 'info');
-                }}
-                className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold"
-              >
-                Switch to Admin & Approve Student
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setSessionMode('approved_student');
-                  setActiveTab('dashboard');
-                  notify('Switched to Approved Student account.', 'success');
-                }}
-                className="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold"
-              >
-                Preview as Approved Student
-              </button>
-            </div>
-          </div>
-        </main>
-      )}
-
-      {viewMode === 'app' && sessionMode !== 'pending_student' && (
+      {sync.status && <div role="status" className="sticky top-16 z-40 p-2 bg-amber-100 text-amber-950 text-center text-sm">{sync.status} {sync.status!=='Saving…'&&<button className="underline" onClick={sync.retry}>Retry</button>}</div>}
+        {account.status==='device' && !phone && <p className="text-center text-xs mt-3">Personal study · Saved in this browser only</p>}
         <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 flex flex-col lg:flex-row gap-6">
           {/* Left Sidebar Navigation (Desktop + Mobile Drawer) */}
           <aside
@@ -1685,7 +925,7 @@ export default function App() {
                 <div>
                   <p className="text-xs font-bold truncate">{authName}</p>
                   <p className="text-[11px] text-emerald-600 dark:text-emerald-400 font-semibold">
-                    {sessionMode === 'admin' ? 'Verified Administrator' : 'Approved CSE 2027 Aspirant'}
+                    {isAdmin ? 'Administrator' : account.status==='device' ? 'Saved on this device' : 'CSE '+account.year}
                   </p>
                 </div>
                 <div className="flex items-center gap-1 text-amber-500 font-bold text-xs">
@@ -1795,10 +1035,10 @@ export default function App() {
                 </span>
               </button>
 
+              {isAdmin && (
               <button
                 type="button"
                 onClick={() => {
-                  setSessionMode('admin');
                   setActiveTab('admin');
                   setMobileMenuOpen(false);
                 }}
@@ -1816,28 +1056,13 @@ export default function App() {
                   RLS
                 </span>
               </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveTab('roadmap');
-                  setMobileMenuOpen(false);
-                }}
-                className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold transition ${
-                  activeTab === 'roadmap'
-                    ? 'bg-indigo-600 text-white shadow-sm'
-                    : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
-                }`}
-              >
-                <Database className="w-4 h-4" />
-                <span>SQL, GitHub & 7-Day Plan</span>
-              </button>
+              )}
             </div>
 
             {/* Quick IST Streak & Daily Progress Mini-Card */}
             <div className="bg-gradient-to-br from-indigo-900 to-slate-900 text-white rounded-2xl p-4 space-y-3 shadow-sm">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-indigo-200">Daily Target (IST)</span>
+                <span className="text-xs font-semibold text-indigo-200">Daily Target (est. IST)</span>
                 <span className="text-xs font-bold">{todayLoggedMinutes} / {dailyTargetMinutes} min</span>
               </div>
               <div className="w-full h-2 rounded-full bg-white/15 overflow-hidden">
@@ -1891,7 +1116,7 @@ export default function App() {
                   <ListChecks size={27}/><span><b>{activeExam ? 'Resume test' : 'Daily quiz'}</b>
                   <small>{activeExam ? activeExam.test.title : daily.question_ids.length+' questions · '+daily.duration_minutes+' min'}</small></span><ChevronRight size={20}/>
                 </button>}
-                <p className="text-xs text-center opacity-70">Demo account · Progress resets on reload</p>
+                <p className="text-xs text-center opacity-70">{authName} · {account.status==='device'?'Saved on this device':isAdmin?'Administrator':'CSE '+account.year}</p>
               </div>
             )}
             {!phone && activeTab === 'dashboard' && (
@@ -1901,11 +1126,11 @@ export default function App() {
                   <div className="space-y-1">
                     <div className="inline-flex items-center gap-2 text-xs font-bold text-indigo-600 dark:text-indigo-400">
                       <Sparkles className="w-4 h-4" />
-                      <span>Target Examination: UPSC Civil Services Prelims {authTargetYear}</span>
+                      <span>Target Examination: UPSC Civil Services Prelims {account.year}</span>
                     </div>
                     <h1 className="text-2xl font-extrabold">Welcome back, {authName}!</h1>
                     <p className="text-sm text-slate-600 dark:text-slate-400">
-                      You have completed {completedChapterIds.length} of {chapters.length} core chapters ({syllabusCompletionPercent}% syllabus) and logged {todayLoggedMinutes} study minutes today.
+                      You have completed {completedChapterIds.length} of {chapters.length} core chapters ({syllabusCompletionPercent}% syllabus) and recorded an estimated {todayLoggedMinutes} study minutes today.
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-3">
@@ -1955,7 +1180,7 @@ export default function App() {
                   <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800">
                     <p className="text-xs text-slate-500 font-medium">Avg Accuracy</p>
                     <p className="text-2xl font-extrabold mt-1 text-emerald-600 dark:text-emerald-400">{averageAccuracy}%</p>
-                    <p className="text-[11px] text-slate-400 mt-0.5">Target ≥ 75% for Cut-off</p>
+                    <p className="text-[11px] text-slate-400 mt-0.5">Personal target ≥ 75%</p>
                   </div>
                   <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800">
                     <p className="text-xs text-slate-500 font-medium">Daily Streak</p>
@@ -1987,6 +1212,7 @@ export default function App() {
                       </button>
                     </div>
                     <div className="space-y-3">
+                      {!testAttempts.length && <p>Take a quiz to see your first score.</p>}
                       {testAttempts.slice(0, 4).map((att) => (
                         <div
                           key={att.id}
@@ -2036,6 +1262,7 @@ export default function App() {
                       </button>
                     </div>
                     <div className="space-y-2.5">
+                      {!studyPlanTasks.length && <button onClick={handleRegenerateStudyPlan}>Create today’s study plan</button>}
                       {studyPlanTasks.slice(0, 4).map((task) => (
                         <div
                           key={task.id}
@@ -2303,8 +1530,8 @@ export default function App() {
 
                         <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 flex flex-col justify-between gap-3">
                           <div>
-                            <h4 className="text-xs font-bold uppercase text-slate-400">Authorized Handout & Topic Test</h4>
-                            <p className="text-xs text-slate-500 mt-1">{activeChapter.pdf_title}</p>
+                            <h4 className="text-xs font-bold uppercase text-slate-400">Study Handout & Topic Test</h4>
+                            <p className="text-xs text-slate-500 mt-1">{activeChapter.pdf_title.replace('.pdf','.txt')}</p>
                           </div>
                           <div className="flex flex-wrap gap-2">
                             <button
@@ -2361,7 +1588,7 @@ export default function App() {
                     <div className="bg-white dark:bg-slate-900 rounded-2xl p-6 border border-slate-200 dark:border-slate-800 space-y-4">
                       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                         <div>
-                          <h1 className="text-xl font-extrabold">Practice Tests & Full-Length Prelims Mock Exams</h1>
+                          <h1 className="text-xl font-extrabold">Practice Tests & Prelims Mock Exams</h1>
                           <p className="text-xs text-slate-500">
                             Realistic UPSC marking: GS Paper I (+2.00 / -0.6667) & CSAT Paper II (+2.50 / -0.8333, 33% qualifying). Mock marks are stored separately from gamification XP.
                           </p>
@@ -2387,8 +1614,8 @@ export default function App() {
                           { id: 'topic', label: 'A. Topic-wise Tests' },
                           { id: 'daily', label: 'B. Daily Quiz (Streak)' },
                           { id: 'weekly', label: 'C. Weekly Timed Test' },
-                          { id: 'mock_gs1', label: 'D1. Full Mock GS Paper I' },
-                          { id: 'mock_csat', label: 'D2. Full Mock CSAT Paper II' },
+                          { id: 'mock_gs1', label: 'D1. Mock GS Paper I' },
+                          { id: 'mock_csat', label: 'D2. Mock CSAT Paper II' },
                         ].map((tab) => (
                           <button
                             key={tab.id}
@@ -2425,7 +1652,7 @@ export default function App() {
                                   <span>{test.duration_minutes} mins</span>
                                 </span>
                               </div>
-                              <h3 className="font-bold text-base sm:text-lg">{test.title}</h3>
+                              <h3 className="font-bold text-base sm:text-lg">{test.title} · {test.question_ids.length} questions</h3>
                               <div className="grid grid-cols-3 gap-2 pt-2 text-xs">
                                 <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800">
                                   <span className="text-slate-400 block text-[10px]">Correct</span>
@@ -2438,7 +1665,7 @@ export default function App() {
                                 <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800">
                                   <span className="text-slate-400 block text-[10px]">Criteria</span>
                                   <span className="font-bold">
-                                    {test.paper === 'CSAT' ? '33% Qualify' : 'Merit Rank'}
+                                    {test.paper === 'CSAT' ? '33% Qualify' : 'Practice'}
                                   </span>
                                 </div>
                               </div>
@@ -2743,6 +1970,7 @@ export default function App() {
                     </select>
                   </div>
 
+                  {!activeAttempt && <p>Submit a practice test to see your results.</p>}
                   {activeAttempt && (
                     <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-3">
                       <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800">
@@ -2793,7 +2021,7 @@ export default function App() {
                       }`}
                     >
                       <span>
-                        CSAT Paper II Qualifying Threshold Check (Mandatory 33% = 66.67 / 200 Equivalent):
+                        CSAT Paper II Qualifying Threshold Check (Mandatory 33% = 66 / 200 Equivalent):
                       </span>
                       <span className="uppercase px-2.5 py-1 rounded bg-white/80 dark:bg-slate-900">
                         {activeAttempt.qualified_status ? 'QUALIFIED (≥ 33%)' : 'BELOW 33% THRESHOLD'}
@@ -2865,7 +2093,6 @@ export default function App() {
                           <Legend />
                           <Line type="monotone" dataKey="gs1Net" name="GS Paper I Net" stroke="#4f46e5" strokeWidth={2.5} />
                           <Line type="monotone" dataKey="csatNet" name="CSAT Paper II Net" stroke="#10b981" strokeWidth={2.5} />
-                          <Line type="monotone" dataKey="targetCutoff" name="Safe Cut-Off Benchmark" stroke="#f59e0b" strokeDasharray="5 5" />
                         </LineChart>
                       </ResponsiveContainer>
                     </div>
@@ -2916,12 +2143,12 @@ export default function App() {
                   <div className="space-y-4">
                     {(activeAttempt && activeAttempt.answers.length > 0
                       ? activeAttempt.answers.map((ans) => ({
-                          q: questions.find((item) => item.id === ans.question_id) || questions[0],
+                          q: questions.find((item) => item.id === ans.question_id)!,
                           selected: ans.selected_option,
                           marks: ans.marks_awarded,
                         }))
-                      : questions.slice(0, 5).map((q) => ({ q, selected: q.correct_option, marks: 2.0 }))
-                    ).map(({ q, selected, marks }, index) => (
+                      : []
+                    ).filter(row=>row.q).map(({ q, selected, marks }, index) => (
                       <div
                         key={q.id + '-' + index}
                         className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-2"
@@ -2978,7 +2205,7 @@ export default function App() {
                       className="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold flex items-center gap-2 shrink-0"
                     >
                       <RefreshCw className="w-4 h-4" />
-                      <span>Recalculate Study Plan</span>
+                      <span>{studyPlanTasks.length?'Recalculate Study Plan':'Create Study Plan'}</span>
                     </button>
                   </div>
 
@@ -3174,20 +2401,20 @@ export default function App() {
             {/* ===============================================================
                 TAB 6: ADMIN DASHBOARD (ROLE-PROTECTED OPERATIONS)
             =============================================================== */}
-            {activeTab === 'admin' && (
+            {isAdmin && activeTab === 'admin' && (
               <div className="space-y-6">
                 <div className="bg-white dark:bg-slate-900 rounded-2xl p-6 border border-slate-200 dark:border-slate-800 space-y-4">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <div>
                       <span className="text-xs font-bold uppercase text-emerald-600 dark:text-emerald-400">
-                        Protected by public.is_admin() & Supabase RLS Policies
+                        Verified administrator
                       </span>
                       <h1 className="text-xl font-extrabold">Administrator Control Center</h1>
                     </div>
                     <div className="flex flex-wrap gap-1.5">
                       {[
                         { id: 'approvals', label: `Student Approvals (${approvals.filter((a) => a.status === 'pending').length})` },
-                        { id: 'chapters', label: 'Add Chapter & PDF' },
+                        { id: 'chapters', label: 'Add Chapter & Notes' },
                         { id: 'questions', label: 'Upload Questions / CSV' },
                         { id: 'tests', label: 'Create Quiz / Mock' },
                         { id: 'rewards', label: 'Configure XP & Scoring' },
@@ -3211,6 +2438,8 @@ export default function App() {
                   {/* Subtab 1: Approve or Reject Student Access */}
                   {adminSubTab === 'approvals' && (
                     <div className="space-y-3 pt-2">
+                      <button className="underline" onClick={students}>Refresh applications</button>
+                      {approvals.length===0 && <p>No applications to display.</p>}
                       {approvals.map((item) => (
                         <div
                           key={item.id}
@@ -3296,7 +2525,7 @@ export default function App() {
                           />
                         </div>
                         <div>
-                          <label className="block text-xs font-bold mb-1">Authorized Handout Filename</label>
+                          <label className="block text-xs font-bold mb-1">Study Handout Filename</label>
                           <input
                             type="text"
                             value={newChapterPdf}
@@ -3459,8 +2688,8 @@ export default function App() {
                           >
                             <option value="daily">Daily Quiz</option>
                             <option value="weekly">Weekly Test</option>
-                            <option value="mock_gs1">Full Mock GS-I</option>
-                            <option value="mock_csat">Full Mock CSAT</option>
+                            <option value="mock_gs1">Mock GS-I</option>
+                            <option value="mock_csat">Mock CSAT</option>
                           </select>
                         </div>
                         <div>
@@ -3519,7 +2748,7 @@ export default function App() {
                         />
                       </div>
                       <div>
-                        <label className="block text-xs font-bold mb-1">Full Mock Test XP</label>
+                        <label className="block text-xs font-bold mb-1">Mock Test XP</label>
                         <input
                           type="number"
                           value={rewardSettings.mock_test_xp}
@@ -3532,7 +2761,7 @@ export default function App() {
                       <div className="sm:col-span-3">
                         <button
                           type="button"
-                          onClick={() => notify('Saved updated XP and UPSC scoring parameters to admin_settings!', 'success')}
+                          onClick={async()=>{if(await publish({rewardSettings}))notify("Reward settings saved.");}}
                           className="px-4 py-2 rounded-xl bg-indigo-600 text-white text-xs font-bold"
                         >
                           Save Admin Settings
@@ -3544,104 +2773,8 @@ export default function App() {
               </div>
             )}
 
-            {/* ===============================================================
-                TAB 7: DATABASE ARCHITECTURE (18 TABLES), GITHUB CI/CD & 7-DAY ROADMAP
-            =============================================================== */}
-            {activeTab === 'roadmap' && (
-              <div className="space-y-6">
-                <div className="bg-white dark:bg-slate-900 rounded-2xl p-6 border border-slate-200 dark:border-slate-800 space-y-4">
-                  <h1 className="text-xl font-extrabold">
-                    Complete Database Architecture (18 Tables + RLS), GitHub Pages CI/CD & 7-Day Roadmap
-                  </h1>
-                  <p className="text-xs text-slate-500">
-                    Every file below is packaged inside your downloadable <code className="font-mono">upsc_prelims_github_project.zip</code> archive ready to push directly to GitHub.
-                  </p>
-
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                    {[
-                      {
-                        day: 'Day 1',
-                        title: 'Setup, UI, Landing & Auth Gate',
-                        desc: 'Vite + React + TS + Tailwind scaffolding, Landing page, Supabase Auth, and profiles + student_approvals RLS gate.',
-                      },
-                      {
-                        day: 'Day 2',
-                        title: 'Dashboard & 9 UPSC Categories',
-                        desc: 'Live Student Dashboard KPIs, all 9 UPSC Prelims subject categories, chapter hierarchy, and responsive sidebar/mobile nav.',
-                      },
-                      {
-                        day: 'Day 3',
-                        title: 'Study Materials & Progress',
-                        desc: 'English markdown study notes, official NCERT/PIB/UPSC links, printable notes export, bookmarks, and completion tracking.',
-                      },
-                      {
-                        day: 'Day 4',
-                        title: 'Practice & Mock Exam Engine',
-                        desc: 'Topic-wise tests, Daily Quiz, Weekly Test, and Full-Length GS-I (+2/-0.66) & CSAT (+2.5/-0.83, 33%) Mock Exam interface.',
-                      },
-                      {
-                        day: 'Day 5',
-                        title: 'Recharts Analytics, Study Plan & Streaks',
-                        desc: 'Post-exam scorecard, 3 Recharts graphs, rule-based Study Plan generator, and integrated IST Daily Streaks + XP Badges.',
-                      },
-                      {
-                        day: 'Day 6 & Day 7',
-                        title: 'Admin Center, RLS Audit & Deployment',
-                        desc: 'Admin student approval, chapter/note CRUD, CSV question uploader, XP config, and GitHub Pages / Cloudflare deployment.',
-                      },
-                    ].map((item) => (
-                      <div
-                        key={item.day}
-                        className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-1.5"
-                      >
-                        <span className="text-xs font-extrabold text-indigo-600 dark:text-indigo-400">{item.day}</span>
-                        <h3 className="font-bold text-sm">{item.title}</h3>
-                        <p className="text-xs text-slate-500 leading-relaxed">{item.desc}</p>
-                      </div>
-                    ))}
-                  </div>
-
-                  {/* 18 Required Tables Verification Grid */}
-                  <div className="pt-2">
-                    <h2 className="font-bold text-sm mb-2">
-                      All 18 Supabase PostgreSQL Tables Included in <code className="font-mono">supabase/migrations/001_initial_schema_and_rls.sql</code>:
-                    </h2>
-                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 text-xs font-mono">
-                      {[
-                        '1. profiles',
-                        '2. student_approvals',
-                        '3. subjects',
-                        '4. chapters',
-                        '5. study_materials',
-                        '6. study_progress',
-                        '7. questions',
-                        '8. tests',
-                        '9. test_questions',
-                        '10. test_attempts',
-                        '11. student_answers',
-                        '12. performance_summary',
-                        '13. study_plans',
-                        '14. daily_activities',
-                        '15. streaks',
-                        '16. achievements',
-                        '17. student_achievements',
-                        '18. admin_settings',
-                      ].map((tbl) => (
-                        <div
-                          key={tbl}
-                          className="p-2.5 rounded-lg bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300 font-bold"
-                        >
-                          {tbl}
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-              </div>
-            )}
           </div>
         </div>
-      )}
     </div>
   );
 }
