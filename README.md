@@ -92,3 +92,11 @@ npm run build
 3. In **Authentication → Providers**, ensure **Email** provider is enabled.
 4. In **Storage**, create a bucket named `study-pdfs` (set to private/authenticated with RLS allowing read for `public.is_approved_student()` and insert/update for `public.is_admin()`).
 5. Copy your **Project URL** and **`anon` public key** from **Project Settings → API** into `.env` (never expose your `service_role` secret key in frontend code).
+
+## Scan question paper
+
+Run `npm ci` and `npm run build`. Publish the entire `dist` directory, including `ocr/`. The npm dev and build scripts copy the English OCR data and worker files automatically.
+
+Choose **Scan question paper** on the home page or dashboard. On supported phones, **Open camera** requests the rear camera. Other browsers may show a file picker. Scan one printed English page at a time, or paste text. Check the transcript before continuing, especially diagrams and mathematical notation. Exact question matches use the local published question bank.
+
+For AI answers or five new practice MCQs, enter a personal Gemini API key on a trusted deployment. Only the reviewed text goes to Google when you generate. Provider quotas and charges may apply. The key stays in component memory until cleared or the scanner closes. Never commit a shared key or add it to the frontend build. This feature does not require Supabase.

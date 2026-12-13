@@ -1,3 +1,5 @@
+import PaperScanner from './PaperScanner';
+import { ScanLine } from 'lucide-react';
 import React, { useState, useEffect, useMemo } from 'react';
 import {
   Landmark,
@@ -80,7 +82,7 @@ export default function App() {
   // Theme & Navigation State
   const [darkMode, setDarkMode] = useState<boolean>(false);
   const [viewMode, setViewMode] = useState<'landing' | 'auth' | 'app'>('landing');
-  const [activeTab, setActiveTab] = useState<'dashboard' | 'materials' | 'tests' | 'analytics' | 'study-plan' | 'admin' | 'roadmap'>('dashboard');
+  const [activeTab, setActiveTab] = useState<'dashboard' | 'scanner' | 'materials' | 'tests' | 'analytics' | 'study-plan' | 'admin' | 'roadmap'>('dashboard');
   const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
   const [footerModal, setFooterModal] = useState<'about' | 'privacy' | 'terms' | 'contact' | null>(null);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
@@ -1185,6 +1187,10 @@ export default function App() {
                   <span>Get Started — Enter Student Dashboard</span>
                   <ArrowRight className="w-4 h-4" />
                 </button>
+                <button onClick={() => { setViewMode('app'); setActiveTab('scanner'); }}
+                  className="flex gap-2 items-center px-5 py-3.5 rounded-xl bg-white text-indigo-800 font-semibold text-sm">
+                  <ScanLine size={18}/> Scan question paper
+                </button>
                 <button
                   type="button"
                   onClick={() => {
@@ -1686,6 +1692,11 @@ export default function App() {
                 <LayoutDashboard className="w-4 h-4" />
                 <span>Student Dashboard</span>
               </button>
+              <button onClick={() => { setActiveTab('scanner'); setMobileMenuOpen(false); }}
+                className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold ${activeTab === 'scanner' ? 'bg-indigo-600 text-white' : 'hover:bg-indigo-50 dark:hover:bg-slate-800'}`}>
+                <ScanLine size={16}/> Scan question paper
+              </button>
+
 
               <button
                 type="button"
@@ -1829,6 +1840,7 @@ export default function App() {
             {/* ===============================================================
                 TAB 1: STUDENT DASHBOARD
             =============================================================== */}
+            {activeTab === 'scanner' && <PaperScanner questions={questions} />}
             {activeTab === 'dashboard' && (
               <div className="space-y-6">
                 {/* Welcome Banner & Continue Learning Button */}
