@@ -49,24 +49,13 @@ npm run build
 
 ---
 
-## Deploying to GitHub Pages (Automated via Included GitHub Action)
+## Deploying to GitHub Pages
 
-1. Create a new repository on GitHub and push all files from this project:
-   ```bash
-   git init
-   git add .
-   git commit -m "Initial commit: Sankalp UPSC Prelims Platform"
-   git branch -M main
-   git remote add origin https://github.com/<your-username>/<your-repo-name>.git
-   git push -u origin main
-   ```
-2. In your GitHub repository, go to **Settings → Pages**.
-3. Under **Build and deployment → Source**, select **GitHub Actions**.
-4. *(Optional — For Live Supabase Backend)*: Go to **Settings → Secrets and variables → Actions** and add:
-   - `VITE_SUPABASE_URL`
-   - `VITE_SUPABASE_ANON_KEY`
-   *(Note: If you do not add Supabase secrets yet, the deployed app automatically runs in full interactive Local Persistence Mode so every feature works immediately on GitHub Pages!)*
-5. The included workflow `.github/workflows/deploy.yml` will build and publish your live site automatically.
+Pages serves the root of the main branch directly. Edit `index.source.html` for template changes. Vite uses this template for development and builds.
+
+1. Run `npm ci` and `npm run build:pages` after source changes.
+2. Commit the generated `index.html`, `assets/` and `ocr/` with the source changes. Keep `.nojekyll`.
+3. Push to main. In Settings → Pages, use **Deploy from a branch**, **main**, **/ (root)**.
 
 ---
 
