@@ -1,3 +1,4 @@
+import {Admin,MockEntry} from "./mock/Portal";
 import {Account,Catalog,portal,ist,offset,streak} from './lib/supabase';
 import {useProgress} from './lib/progress';
 import {useLive} from './lib/live';
@@ -975,6 +976,7 @@ export default function App({account,logout,recheck}:{account:Account,logout:()=
               {sync.status==='Saving…'?'Saving':live==='live'?'Live':live==='offline'?'Offline':'Connecting'}
             </span>}
             {account.status!=='device' && <button type="button" disabled={sync.status==='Saving…'} aria-label="Sign out" onClick={()=>{if(!sync.status||confirm('Unsaved progress will be lost. Sign out?'))void logout();}} className="flex gap-1 items-center"><LogOut size={18}/><span className="hidden sm:block">Sign out</span></button>}
+            <Admin/>
           </div>
         </div>
       </header>
@@ -1149,6 +1151,7 @@ export default function App({account,logout,recheck}:{account:Account,logout:()=
             {/* ===============================================================
                 TAB 1: STUDENT DASHBOARD
             =============================================================== */}
+            {(activeTab==='dashboard'||activeTab==='tests')&&<MockEntry/>}
             {activeTab === 'scanner' && <PaperScanner questions={questions} />}
             {phone && activeTab === 'dashboard' && (
               <div className="today">

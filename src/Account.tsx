@@ -1,3 +1,4 @@
+import {Admin} from "./mock/Portal";
 import React,{useEffect,useState} from 'react';
 import {Account,portal,supabase} from './lib/supabase';
 import App from './App';
@@ -146,6 +147,7 @@ export default function AccountGate(){
   const label=device?'Start studying':({login:'Sign in',signup:'Create account',reset:'Send reset link',recover:'Set new password'})[mode];
   return <main className="entry" data-phone="true">
     <section className="bg-white">
+      <div style={{float:"right"}}><Admin/></div>
       <img width="56" height="56" className="rounded-2xl shadow-lg" src="./sankalp-180.png" alt=""/>
       <h1>Sankalp UPSC</h1>
       {loading?<p>Opening your account…</p>: signed && mode!=='recover'?<>

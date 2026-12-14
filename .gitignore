@@ -3,3 +3,14 @@ dist/
 public/ocr/
 .env*
 !.env.example
+android/assets/
+android/classes/
+android/dex/
+android/android-*/
+android/signpass
+android/*.jar
+android/*.zip
+*.apk
+*.idsig
+*.p12
+*.jks

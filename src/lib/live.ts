@@ -44,7 +44,7 @@ export function useLive(userId:string|null,opts:{admin?:boolean,catalog?:boolean
     if(opts.catalog)routes.push(['sankalp:catalog',p=>ref.current.catalog?.(p)]);
     if(opts.admin)routes.push(['sankalp:admins',()=>ref.current.members?.()]);
     const channels=routes.map(([topic,handle])=>client.channel(topic,{config:{private:true}})
-      .on('broadcast',{event:'*'},({payload})=>handle((payload||{}) as Payload)));
+      .on('broadcast',{event:'*'},({payload,event})=>{if(['mock','result'].includes(event))window.dispatchEvent(new Event('mock-refresh'));else handle((payload||{}) as Payload)}));
     const ready=new Set<string>();
     let wasLive=false;
     void client.realtime.setAuth().then(()=>{
