@@ -9,7 +9,7 @@ export function Exam({item:m,go}:Props){
  const init=saved?.rev===m.rev?saved.r:m.responses
  const [r,set]=useState<any>({index:0,picks:{},marks:{},...init,visited:{...init.visited,[init.index||0]:true}})
  const i=r.index,q=rows[i]
- const state=useRef({r,rev:m.rev,dirty:true,busy:false,ending:false,ended:false,conflict:false})
+ const state=useRef({r,rev:m.rev,dirty:saved?.rev===m.rev||!m.responses.visited,busy:false,ending:false,ended:false,conflict:false})
  const [message,say]=useState(''),[confirm,ask]=useState(false),[locked,lock]=useState(false)
  const [deadline]=useState(()=>Date.now()+Date.parse(m.deadline)-Date.parse(m.now))
  const left=()=>Math.max(0,Math.ceil((deadline-Date.now())/1000))

@@ -12,6 +12,24 @@ export default function Editor({item,run,call,go,data}:Props){
  const [paste,write]=useState(''),[key,setKey]=useState(''),[status,tell]=useState(''),[omit,skip]=useState<number[]>([])
  const [ai,show]=useState(!!item?.ai),[generated,review]=useState(false),[accepted,accept]=useState(false),[source,material]=useState('')
  const [total,count]=useState('10'),[custom,customize]=useState(15),[level,difficulty]=useState('Mixed'),[language,lang]=useState('English'),[personal,api]=useState('')
+ const [suggestion,propose]=useState<{row:Row,answer:string,explanation:string}|null>(null)
+ async function suggest(row:Row){
+ if(!personal.trim()){
+ show(true)
+ setTimeout(()=>document.querySelector<HTMLInputElement>('.mock input[autocomplete="off"]')?.focus(),50)
+ throw Error('Enter your personal Gemini key in Generate a paper, then request the suggestion again.')
+ }
+ if(!row.question||letters.some(k=>!option(row,k)))throw Error('Enter a question and four options first.')
+ if(!confirm('Send this question and its options to Gemini for an answer suggestion?'))return
+ propose(null)
+ const material=[row.question,...letters.map(k=>k+') '+option(row,k))].join('\n')
+ const raw=await generate(personal.trim(),material,false,new AbortController().signal,
+ 'Review this MCQ. Respond with only a JSON object with keys answer (one letter A, B, C or D) and explanation (a verifiable reason in the question language). If unclear, ambiguous or uncertain, return an empty object.')
+ let result
+ try{result=JSON.parse(raw.slice(raw.indexOf('{'),raw.lastIndexOf('}')+1))}catch{throw Error('No structured suggestion received. Enter the key manually.')}
+ if(!letters.includes(result?.answer)||typeof result.explanation!=='string'||!result.explanation.trim())throw Error('No reliable suggestion. Check the question and enter the answer manually.')
+ propose({row,answer:result.answer,explanation:result.explanation.trim()})
+ }
  const selected=rows.filter((_,i)=>!omit.includes(i))
  const known=new Set<string>(),bad:number[]=[],dupes:number[]=[]
  rows.forEach((r,i)=>{if(omit.includes(i))return
@@ -118,6 +136,15 @@ export default function Editor({item,run,call,go,data}:Props){
  <button onClick={()=>{update(rows.filter((_,j)=>i!==j));skip(omit.filter(x=>x!==i).map(x=>x>i?x-1:x))}}>Delete</button></div>
  <div className="gridm">{columns.slice(0,11).map(k=><label key={k}>{k.replace('_',' ')}
  {['difficulty','correct_answer'].includes(k)?<select value={r[k]} onChange={e=>change(i,k,e.target.value)}><option value="">Select</option>{(k==='difficulty'?['Easy','Medium','Hard']:letters).map(v=><option key={v}>{v}</option>)}</select>:<textarea value={r[k]} onChange={e=>change(i,k,e.target.value)}/>}</label>)}</div>
+ {!r.correct_answer&&<button onClick={()=>run(()=>suggest(r))}>Suggest answer with AI</button>}
+ {suggestion?.row===r&&<aside className="pane">
+ <h3>Review Gemini suggestion</h3><b>{suggestion.answer}) {option(r,suggestion.answer)}</b>
+ <p>{suggestion.explanation}</p><p>Check the source before accepting. Your answer key is unchanged until you confirm.</p>
+ <div className="line"><button onClick={()=>propose(null)}>Discard suggestion</button>
+ <button className="primary" onClick={()=>{
+ update(rows.map(q=>q===r?{...q,correct_answer:suggestion.answer,explanation:q.explanation||suggestion.explanation}:q))
+ propose(null)
+ }}>Confirm reviewed answer</button></div></aside>}
  </details>)}
  <button onClick={()=>{update([...rows,clean({question_id:String(rows.length+1),subject:b.subject,chapter:b.chapter,difficulty:'Medium'})]);setTimeout(()=>{const d=document.querySelector<HTMLDetailsElement>('.mock details:last-of-type:last-child')||Array.from(document.querySelectorAll<HTMLDetailsElement>('.mock details')).pop();if(d){d.open=true;d.scrollIntoView()}},50)}}>+ Add question</button>
  {generated&&<label><input type="checkbox" checked={accepted} onChange={e=>accept(e.target.checked)}/>I reviewed every AI question, answer and explanation.</label>}

@@ -43,7 +43,7 @@ on conflict do nothing;
 6. Use Save as Draft for unfinished work. Save to Question Bank stores a draft whose questions can be selected for another test. Publish requires confirmation. Completed attempts retain their original snapshot. When instant results are off, use Student Results → Release result. The Cloud Storage bucket retains private originals with insert-only client permissions. Review retention in the project dashboard.
 7. The student opens Mock Tests, reads the instructions, begins the timer and submits. Only answers that reach the server by the deadline count. Offline changes are queued on the device. Reopen the attempt to resume. Concurrent stale writes are rejected. Retry wrong questions creates a separate practice attempt while the parent test is active.
 
-AI generation uses a personal Gemini key entered for the editor session. Review source material before sending it to Gemini. Batch generation depends on network access, model availability and quota. Check every generated answer before publication. Keep all answer keys and private imports outside the repository.
+AI generation uses a personal Gemini key entered for the editor session. Review source material before sending it to Gemini. Batch generation depends on network access, model availability and quota. Check every generated answer before publication. For an imported question with a missing key, expand that question and choose Suggest answer with AI. Review the suggestion, then discard or confirm it. Unconfirmed proposals never enter the paper. Keep all answer keys and private imports outside the repository.
 
 ## Build and checks
 
