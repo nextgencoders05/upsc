@@ -1,5 +1,7 @@
 import {Account,Catalog,portal,ist,offset,streak} from './lib/supabase';
 import {useProgress} from './lib/progress';
+import {useLive} from './lib/live';
+import type {Progress} from './lib/supabase';
 import { House, LibraryBig, ListChecks, ChartNoAxesCombined, CalendarDays, Sunrise } from 'lucide-react';
 const mobile = new URLSearchParams(location.search).has('mobile') || matchMedia('(max-width: 767px), (display-mode: standalone)').matches;
 import PaperScanner from './PaperScanner';
@@ -83,7 +85,7 @@ interface ToastMessage {
 }
 
 
-export default function App({account,logout}:{account:Account,logout:()=>Promise<void>}) {
+export default function App({account,logout,recheck}:{account:Account,logout:()=>Promise<void>,recheck?:()=>void}) {
   const authName=account.name;
   const isAdmin=account.status==='admin';
   const progress=account.progress;
@@ -118,8 +120,21 @@ export default function App({account,logout}:{account:Account,logout:()=>Promise
     result.total_xp+=achievements.reduce((v,a)=>v+(a.unlocked?a.xp_bonus:0),0);
     return result;
   },[dailyActivities,todayIST,achievements]);
+  // Same keys, order and defaults as the state above, so copies from other devices compare cleanly.
+  const shapeProgress=(p:Partial<Progress>):Progress=>({
+    completedChapterIds:p.completedChapterIds??[],bookmarkedChapterIds:p.bookmarkedChapterIds??[],
+    revisionCounts:p.revisionCounts??{},dailyActivities:p.dailyActivities??[],
+    achievements:p.achievements??INITIAL_ACHIEVEMENTS,testAttempts:p.testAttempts??[],
+    studyPlanTasks:p.studyPlanTasks??[],dailyTargetMinutes:p.dailyTargetMinutes??180,darkMode:p.darkMode??false,
+  });
+  const applyProgress=(p:Progress)=>{
+    setCompletedChapterIds(p.completedChapterIds);setBookmarkedChapterIds(p.bookmarkedChapterIds);
+    setRevisionCounts(p.revisionCounts);setDailyActivities(p.dailyActivities);setAchievements(p.achievements);
+    setTestAttempts(p.testAttempts);setStudyPlanTasks(p.studyPlanTasks);
+    setDailyTargetMinutes(p.dailyTargetMinutes);setDarkMode(p.darkMode);
+  };
   const sync=useProgress(account,{completedChapterIds,bookmarkedChapterIds,revisionCounts,dailyActivities,
-    achievements,testAttempts,studyPlanTasks,dailyTargetMinutes,darkMode});
+    achievements,testAttempts,studyPlanTasks,dailyTargetMinutes,darkMode},shapeProgress,applyProgress);
   const draftKey='sankalp.exam.'+account.id;
   // Study Materials Filters & Selection
   const [selectedSubjectId, setSelectedSubjectId] = useState<string>('subj-pol');
@@ -612,6 +627,53 @@ export default function App({account,logout}:{account:Account,logout:()=>Promise
     catch(e){notify((e as Error).message,'warning');}
   }
   useEffect(()=>{if(activeTab==='admin'&&adminSubTab==='approvals')void students();},[activeTab,adminSubTab]);
+
+  // Real-time: progress from your other devices, newly published material and access requests
+  // appear without reloading. Events only say "something changed"; data is re-read via the portal.
+  const refreshing=React.useRef(false);
+  const refreshAgain=React.useRef(false);
+  function applyCatalog(c:Account['catalog'],announce:boolean){
+    if(c.revision<=catalogRevision.current)return;
+    catalogRevision.current=c.revision;
+    const next=c.contents;
+    setChapters(next.chapters??INITIAL_CHAPTERS);
+    setQuestions(next.questions??INITIAL_QUESTIONS);
+    setTests(next.tests??INITIAL_TESTS);
+    const settings=next.rewardSettings??DEFAULT_REWARD_SETTINGS;
+    setRewardSettings(settings);
+    approvedSettings.current=settings;
+    if(announce&&!isAdmin)notify('New study material is available.','info');
+  }
+  async function refreshFromServer(){
+    if(account.status==='device')return;
+    if(refreshing.current){refreshAgain.current=true;return;}
+    refreshing.current=true;
+    refreshAgain.current=false;
+    try{
+      const data=await portal<Account|{status:string}>('load');
+      if(!('id' in data)){recheck?.();return;}
+      if(data.status!==account.status){recheck?.();return;}
+      if(sync.receive(data.progress,data.revision))notify('Synced progress from your other device.','info');
+      applyCatalog(data.catalog,true);
+    }catch{/* stay on current data; the next event or resume retries */}
+    finally{
+      refreshing.current=false;
+      if(refreshAgain.current)void refreshFromServer();
+    }
+  }
+  const live=useLive(account.status==='device'?null:account.id,{catalog:true,admin:isAdmin},{
+    member:p=>{
+      if(p.status&&p.status!=='approved'&&!isAdmin){recheck?.();return;}
+      if(p.revision!==undefined&&p.revision<=sync.revision())return; // our own save echoing back
+      void refreshFromServer();
+    },
+    catalog:p=>{if((p.revision??Infinity)>catalogRevision.current)void refreshFromServer();},
+    members:()=>{
+      if(activeTab==='admin'&&adminSubTab==='approvals')void students();
+      else notify('Student access requests updated.','info');
+    },
+    resume:()=>void refreshFromServer(),
+  });
   async function handleUpdateApproval(id:string,status:ApprovalStatus){
     if(!isAdmin)return;
     try{
@@ -907,11 +969,16 @@ export default function App({account,logout}:{account:Account,logout:()=>Promise
               {darkMode ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4 text-slate-600" />}
             </button>
 
+            {account.status!=='device' && <span role="status" title={live==='live'?'Changes sync instantly across your devices':live==='offline'?'You are offline. Changes save when you reconnect.':'Connecting for live updates'}
+              className="hidden sm:flex items-center gap-1.5 text-xs px-2 py-1 rounded-full border border-slate-200 dark:border-slate-700">
+              <span className={'w-2 h-2 rounded-full '+(sync.status==='Saving…'?'bg-amber-400 animate-pulse':live==='live'?'bg-emerald-500':live==='offline'?'bg-rose-500':'bg-slate-400 animate-pulse')}/>
+              {sync.status==='Saving…'?'Saving':live==='live'?'Live':live==='offline'?'Offline':'Connecting'}
+            </span>}
             {account.status!=='device' && <button type="button" disabled={sync.status==='Saving…'} aria-label="Sign out" onClick={()=>{if(!sync.status||confirm('Unsaved progress will be lost. Sign out?'))void logout();}} className="flex gap-1 items-center"><LogOut size={18}/><span className="hidden sm:block">Sign out</span></button>}
           </div>
         </div>
       </header>
-      {sync.status && <div role="status" className="sticky top-16 z-40 p-2 bg-amber-100 text-amber-950 text-center text-sm">{sync.status} {sync.status!=='Saving…'&&<button className="underline" onClick={sync.retry}>Retry</button>}</div>}
+      {sync.status && sync.status!=='Saving…' && <div role="status" className="sticky top-16 z-40 p-2 bg-amber-100 text-amber-950 text-center text-sm">{sync.status} {sync.status!=='Saving…'&&<button className="underline" onClick={sync.retry}>Retry</button>}</div>}
         {account.status==='device' && !phone && <p className="text-center text-xs mt-3">Personal study · Saved in this browser only</p>}
         <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 flex flex-col lg:flex-row gap-6">
           {/* Left Sidebar Navigation (Desktop + Mobile Drawer) */}

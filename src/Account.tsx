@@ -3,6 +3,7 @@ import {Account,portal,supabase} from './lib/supabase';
 import App from './App';
 
 import {localKey} from './lib/progress';
+import {useLive} from './lib/live';
 const redirect=new URL('./',document.baseURI).href;
 const recovery=location.hash.includes('type=recovery');
 const message=(e:unknown)=> e instanceof Error? e.message : 'Unable to connect. Please retry.';
@@ -17,6 +18,7 @@ export default function AccountGate(){
   const [epoch,refresh]=useState(0);
   const [offer,setOffer]=useState<Account|null>(null);
   const [waiting,setWaiting]=useState('');
+  const [uid,setUid]=useState<string|null>(null);
   const device=!supabase;
   useEffect(()=>{
     if(!supabase){
@@ -31,6 +33,7 @@ export default function AccountGate(){
       if(event==='TOKEN_REFRESHED' && session)return;
       const ticket=++seq;
       setSigned(!!session);
+      setUid(session?.user.id??null);
       if(!session){setOffer(null);setLoading(false);setAccount(null);setWaiting('');return;}
       if(event==='PASSWORD_RECOVERY'||mode==='recover'){
         setMode('recover');setAccount(null);setLoading(false);return;
@@ -59,9 +62,15 @@ export default function AccountGate(){
     });
     return ()=>{seq++;subscription.unsubscribe();};
   },[epoch,mode==='recover']);
+  // While waiting for approval, the admin's decision arrives instantly over Realtime.
+  // The slow poll is only a fallback for projects where Realtime is not set up yet.
+  useLive(waiting==='pending'?uid:null,{},{
+    member:p=>{if(p.status)refresh(n=>n+1);},
+    resume:()=>refresh(n=>n+1),
+  });
   useEffect(()=>{
     if(waiting!=='pending')return;
-    const id=setInterval(()=>refresh(n=>n+1),30000);
+    const id=setInterval(()=>refresh(n=>n+1),60000);
     return ()=>clearInterval(id);
   },[waiting]);
   async function logout(){
@@ -132,7 +141,7 @@ export default function AccountGate(){
     <button onClick={logout}>Sign out</button>
     {notice&&<p role="status">{notice}</p>}
   </section></main>;
-  if(account)return <App key={account.id} account={account} logout={logout}/>;
+  if(account)return <App key={account.id} account={account} logout={logout} recheck={()=>refresh(n=>n+1)}/>;
   const profile=device||mode==='signup';
   const label=device?'Start studying':({login:'Sign in',signup:'Create account',reset:'Send reset link',recover:'Set new password'})[mode];
   return <main className="entry" data-phone="true">
@@ -140,7 +149,7 @@ export default function AccountGate(){
       <img width="56" height="56" className="rounded-2xl shadow-lg" src="./sankalp-180.png" alt=""/>
       <h1>Sankalp UPSC</h1>
       {loading?<p>Opening your account…</p>: signed && mode!=='recover'?<>
-        <p>{waiting==='pending'?'Your application is waiting for admin approval. This page checks automatically.':waiting==='rejected'?'Your application was declined. Contact your administrator.':'Account unavailable.'}</p>
+        <p>{waiting==='pending'?'Your application is waiting for admin approval. You will be let in the moment it is approved.':waiting==='rejected'?'Your application was declined. Contact your administrator.':'Account unavailable.'}</p>
         <button onClick={()=>refresh(n=>n+1)}>Check again</button>
         <button onClick={logout}>Sign out</button>
       </>:<>
